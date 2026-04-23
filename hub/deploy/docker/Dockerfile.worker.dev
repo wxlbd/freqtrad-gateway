@@ -1,0 +1,28 @@
+FROM freqtradeorg/freqtrade:stable
+
+USER root
+ARG TARGETARCH
+ARG GO_VERSION=1.22.12
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl tar \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN case "$TARGETARCH" in \
+        amd64) GO_ARCH=amd64 ;; \
+        arm64) GO_ARCH=arm64 ;; \
+        *) echo "unsupported TARGETARCH: $TARGETARCH" >&2; exit 1 ;; \
+    esac \
+    && curl -fsSL "https://go.dev/dl/go${GO_VERSION}.linux-${GO_ARCH}.tar.gz" | tar -C /usr/local -xz \
+    && ln -sf /usr/local/go/bin/go /usr/local/bin/go \
+    && ln -sf /usr/local/go/bin/gofmt /usr/local/bin/gofmt
+
+ENV GOTOOLCHAIN=auto \
+    GOBIN=/usr/local/bin \
+    PATH=/usr/local/go/bin:/home/ftuser/.local/bin:/usr/local/bin:${PATH}
+
+RUN go install github.com/air-verse/air@v1.61.5
+
+WORKDIR /workspace/hub
+
+USER ftuser

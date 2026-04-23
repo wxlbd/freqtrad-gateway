@@ -205,7 +205,7 @@
 - 基于 Go 多阶段构建
 - 产出多个小型二进制
 - 不包含 `freqtrade` CLI
-- 运行时使用带最小 shell 工具的轻量基础镜像，便于 compose 健康检查
+- 运行时基础镜像锁定为 `alpine`，确保 BusyBox `wget` 可用于 compose 健康检查探针
 
 原因：
 
@@ -219,23 +219,38 @@
 - `hub-data-worker`
 - `hub-backtest-worker`
 
-设计：
+镜像设计：
 
 - 基于 `freqtradeorg/freqtrade:stable` 扩展
-- 拷入 Go worker 二进制
+- 拷入 Go worker 二进制（`CGO_ENABLED=0` 静态编译）
 - 复用镜像内现成的 `freqtrade` 命令
 - 使用独立命名卷 `hub_worker_user_data` 挂载到 worker 容器内的 `/freqtrade/user_data`
 - 不共享根目录 `./user_data`；bot 运行态目录与 worker 运行态目录严格分离
+
+目录与数据隔离约束：
+
 - `data-worker` 只向 `hub_worker_user_data` 写数据，不写 bot 容器的配置目录
-- `datadir_ref` 在 worker 侧统一解析为 `/freqtrade/user_data/data/<sanitized_datadir_ref>`，禁止路径穿越
-- `data-worker` 调用 `freqtrade download-data` 时写入上述绝对目录
-- `backtest-worker` 使用对象存储中的 `strategy_ref` / `config_ref` 落地到临时工作目录，并以 `--userdir /freqtrade/user_data --datadir /freqtrade/user_data/data/<sanitized_datadir_ref>` 读取历史数据
-- worker 镜像内 Go 二进制使用 `CGO_ENABLED=0` 静态编译，降低运行时依赖耦合
+- `DatadirRef` 在 worker 侧统一解析为 `/freqtrade/user_data/data/<sanitized(DatadirRef)>`，禁止路径穿越（必须拒绝 `..`、绝对路径、符号链接）
+- `data-worker` 调用 `freqtrade download-data` 时使用上述绝对目录
+- `backtest-worker` 从对象存储读取 `strategy_ref` / `config_ref`：strategy 落地到 `/freqtrade/user_data/strategies/<task_id>/`，config 落地到 Go `os.MkdirTemp` 创建的临时目录；调用 `freqtrade backtesting --userdir /freqtrade/user_data --datadir /freqtrade/user_data/data/<sanitized(DatadirRef)>` 执行
+- task 结束后，worker 必须清理 `strategies/<task_id>/` 与本次任务的临时目录，不得在 worker 命名卷内累积 strategy 残留
+
+所需 hub Go 代码改动（本次范围内，见 §13.1）：
+
+- [hub/internal/data/worker.go](/Users/wxl/GolandProjects/freqtrade/hub/internal/data/worker.go:1)：
+  - 将 `DataSyncPayload.DataDir` 语义改为 `DatadirRef`（保留 JSON tag `data_dir` 以兼容既有入队数据）
+  - 新增 sanitize 与绝对路径解析，替换 `--datadir` 参数值，拒绝穿越路径
+- [hub/internal/backtests/worker.go](/Users/wxl/GolandProjects/freqtrade/hub/internal/backtests/worker.go:1)：
+  - 将 strategy 物化目标从 `os.MkdirTemp` 改为 `/freqtrade/user_data/strategies/<task_id>/`
+  - CLI args 追加 `--userdir /freqtrade/user_data` 与 `--datadir /freqtrade/user_data/data/<sanitized(DatadirRef)>`
+  - 新增任务结束后对 strategy 目录与临时目录的清理
+  - `BacktestPayload` 追加 `DatadirRef` 字段（向后兼容：字段缺失时维持现行行为或按 fail-fast 拒绝，落地时在实现中明确）
 
 原因：
 
-- 当前 worker 是通过进程调用 `freqtrade` CLI，而不是调用容器外服务
-- 只有把 worker 与 CLI 放在同一镜像里，才能保证行为一致且不依赖宿主机 PATH
+- 当前 worker 通过进程调用 `freqtrade` CLI，而不是调用容器外服务
+- 只有把 worker 与 CLI 放在同一镜像、同一文件系统视图里，`--userdir` 与 `--datadir` 才能定位到正确的 strategy 与历史数据
+- 当前 worker 代码既没有路径 sanitize，也没有 `--userdir`，落地前必须补齐以满足隔离约束
 - 当前 `hub` 代码并未定义 bot 的 `./user_data` 与 worker 的数据目录复用规则，因此必须在编排层明确隔离，避免回测和下载任务污染 bot 运行配置
 
 ### 5.3 `hub-web-runtime`
@@ -270,6 +285,7 @@
 - 挂载仓库内 `user_data/`
 - 启动命令由仓库内配置文件明确给出，不再依赖“镜像里可能存在的样例配置”
 - `freqtrade` 服务健康检查统一使用 `GET /api/v1/ping`
+- compose `healthcheck.test` 使用镜像内自带的 Python：`python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/api/v1/ping').read()"`（freqtrade 官方镜像不保证 `wget`/`curl` 存在，但一定带 Python）
 
 ---
 
@@ -537,6 +553,20 @@ flowchart TD
 
 这里不使用“裸 `go run` + 手工重启”，因为那不满足开发模式的热更新目标。
 
+#### 10.3.1 worker 开发镜像的双工具链
+
+基础模式下 `hub-worker-runtime` 基于 `freqtradeorg/freqtrade:stable`，不含 Go 工具链；但开发模式要求 worker 容器内运行 `air` + `go run`，必须具备 Go 工具链。因此 `docker-compose.dev.yml` 必须为两个 worker 服务 override 成独立的开发镜像。
+
+要求：
+
+- 新增 `/Users/wxl/GolandProjects/freqtrade/hub/deploy/docker/Dockerfile.worker.dev`
+- 基础镜像二选一：
+  - **方案 W-A**：以 `golang:1.x-bookworm` 为基础，`apt install` Python 环境并 `pip install` freqtrade
+  - **方案 W-B**：以 `freqtradeorg/freqtrade:stable` 为基础，拷入官方 Go 工具链（`golang` tar 解压到 `/usr/local/go` 并写入 `PATH`）
+- 本设计推荐 **方案 W-B**：freqtrade 官方镜像已锁定 Python 运行时与依赖，在其上叠加 Go 工具链比在 Go 镜像上重装 freqtrade 风险小、与基础模式镜像行为一致
+- 开发模式 worker 容器必须同时满足：`go run` 可用、`freqtrade` CLI 可用、`air` 可监听 `hub/` 源码变化
+- `hub-gateway` 的开发镜像不受此影响，仍只需 Go 工具链
+
 ### 10.4 依赖缓存
 
 开发模式引入命名卷缓存：
@@ -560,7 +590,7 @@ flowchart TD
 - `hub-artifacts` bucket 创建失败
 - 数据库迁移失败
 - 默认管理员初始化失败
-- 默认 bot 登录或健康校验失败
+- 默认 bot 登录失败（POST `/api/v1/token/login` 非 2xx）
 - `freqtrade` 配置文件或策略文件缺失
 
 ### 11.2 一次性任务重启策略
@@ -646,11 +676,15 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
 
 本次只交付：
 
-- 双 compose 文件
-- 三个新增一次性命令入口
-- Freqtrade 最小开发配置资产
-- 基础模式静态 web 反代
-- 开发模式源码挂载与热更新
+- 双 compose 文件（`docker-compose.yml` + `docker-compose.dev.yml`）与 `.env.example` / 根目录 `.gitignore` 更新
+- 三个新增一次性命令入口：`cmd/migrate`、`cmd/seed-user`、`cmd/seed-bot`
+- Freqtrade 最小开发配置资产（`user_data/config.json` + `ComposeSampleStrategy`，`dry_run=true` 硬编码）
+- 基础模式静态 web 反代（`hub-web-runtime` + nginx 规则，限定 `/api/hub/v1/` 并显式拒绝 `/api/hub/internal/`）
+- 开发模式源码挂载与热更新（含 worker 双工具链开发镜像，见 §10.3.1）
+- 从 [hub/cmd/gateway/main.go](/Users/wxl/GolandProjects/freqtrade/hub/cmd/gateway/main.go:1) 移除内嵌 `postgres.Migrate(...)`，使 `hub-migrate` 成为迁移唯一入口（见 §6.4）
+- 扩展 [hub/internal/bots/repository.go](/Users/wxl/GolandProjects/freqtrade/hub/internal/bots/repository.go:1) 与 [hub/internal/bots/service.go](/Users/wxl/GolandProjects/freqtrade/hub/internal/bots/service.go:1)：新增 `Repository.FindByName` / `Repository.RotateCredentials` / `Service.UpsertByName`（见 §7.4）
+- 改造 [hub/internal/data/worker.go](/Users/wxl/GolandProjects/freqtrade/hub/internal/data/worker.go:1) 与 [hub/internal/backtests/worker.go](/Users/wxl/GolandProjects/freqtrade/hub/internal/backtests/worker.go:1) 的 CLI 参数构造与 strategy 物化路径（见 §5.2 “所需 hub Go 代码改动”）
+- Gateway 新增无鉴权 `GET /healthz` 端点（见 §9.3）
 
 ### 13.2 明确不在本次实现范围内
 

@@ -1,0 +1,89 @@
+import type { ErrorEnvelope, SuccessEnvelope } from "./types";
+
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    public code: string,
+    public requestId?: string,
+    public details?: unknown,
+  ) {
+    super(code);
+  }
+}
+
+type AuthHooks = {
+  getAccessToken?: () => string | undefined;
+  refreshTokens?: () => Promise<boolean>;
+  onUnauthorized?: () => void;
+};
+
+const apiConfig: Required<AuthHooks> = {
+  getAccessToken: () => undefined,
+  refreshTokens: async () => false,
+  onUnauthorized: () => undefined,
+};
+
+export function configureApiClient(nextHooks: AuthHooks): void {
+  apiConfig.getAccessToken = nextHooks.getAccessToken ?? (() => undefined);
+  apiConfig.refreshTokens = nextHooks.refreshTokens ?? (async () => false);
+  apiConfig.onUnauthorized = nextHooks.onUnauthorized ?? (() => undefined);
+}
+
+export async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+  try {
+    return await requestWithRetry<T>(path, init);
+  } catch (error) {
+    if (error instanceof ApiError) {
+      throw error;
+    }
+
+    throw new ApiError(0, "NETWORK_ERROR");
+  }
+}
+
+async function requestWithRetry<T>(path: string, init: RequestInit, hasRetried = false): Promise<T> {
+  const response = await fetch(`/api/hub/v1${path}`, {
+    ...init,
+    headers: buildHeaders(init.headers),
+  });
+
+  if (response.status === 401 && !hasRetried) {
+    const refreshed = await apiConfig.refreshTokens();
+
+    if (refreshed) {
+      return requestWithRetry<T>(path, init, true);
+    }
+
+    apiConfig.onUnauthorized();
+  }
+
+  if (!response.ok) {
+    throw await parseError(response);
+  }
+
+  const body = (await response.json()) as SuccessEnvelope<T>;
+
+  return body.data;
+}
+
+function buildHeaders(headers?: HeadersInit): Headers {
+  const nextHeaders = new Headers(headers);
+  const accessToken = apiConfig.getAccessToken();
+
+  if (accessToken) {
+    nextHeaders.set("Authorization", `Bearer ${accessToken}`);
+  }
+
+  return nextHeaders;
+}
+
+async function parseError(response: Response): Promise<ApiError> {
+  const body = (await response.json()) as ErrorEnvelope;
+
+  return new ApiError(
+    response.status,
+    body.error.code,
+    body.error.request_id,
+    body.error.details,
+  );
+}

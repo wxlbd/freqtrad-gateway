@@ -1,0 +1,10 @@
+[
+  {
+    "trade_id": 1,
+    "pair": "BTC/USDT",
+    "is_open": true,
+    "amount": 0.01,
+    "open_rate": 64000.5,
+    "profit_pct": 1.23
+  }
+]

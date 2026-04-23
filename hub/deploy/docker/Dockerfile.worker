@@ -1,0 +1,15 @@
+FROM golang:1.22-alpine AS builder
+WORKDIR /src/hub
+ARG TARGETOS=linux
+ARG TARGETARCH
+
+COPY hub/go.mod hub/go.sum ./
+RUN go mod download
+
+COPY hub/ ./
+RUN CGO_ENABLED=0 GOOS="$TARGETOS" GOARCH="$TARGETARCH" go build -o /out/data-worker ./cmd/data-worker \
+    && CGO_ENABLED=0 GOOS="$TARGETOS" GOARCH="$TARGETARCH" go build -o /out/backtest-worker ./cmd/backtest-worker
+
+FROM freqtradeorg/freqtrade:stable
+WORKDIR /app
+COPY --from=builder /out/ /app/

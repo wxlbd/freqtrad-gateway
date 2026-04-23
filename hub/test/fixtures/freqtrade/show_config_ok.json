@@ -1,0 +1,5 @@
+{
+  "runmode": "dry_run",
+  "bot_name": "dryrun-a",
+  "strategy": "SampleStrategy"
+}

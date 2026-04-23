@@ -1,0 +1,64 @@
+---
+services:
+  hub-gateway:
+    build:
+      context: .
+      dockerfile: hub/deploy/docker/Dockerfile.go
+      target: dev
+    working_dir: /workspace/hub
+    volumes:
+      - ./hub:/workspace/hub
+      - hub_go_mod_cache:/go/pkg/mod
+      - hub_go_build_cache:/root/.cache/go-build
+    command: ["air", "-c", ".air.gateway.toml"]
+    ports:
+      - "8081:8081"
+
+  hub-data-worker:
+    build:
+      context: .
+      dockerfile: hub/deploy/docker/Dockerfile.worker.dev
+    working_dir: /workspace/hub
+    entrypoint: ["air"]
+    volumes:
+      - ./hub:/workspace/hub
+      - hub_worker_user_data:/freqtrade/user_data
+      - hub_go_mod_cache:/go/pkg/mod
+      - hub_go_build_cache:/root/.cache/go-build
+    command: ["-c", ".air.data-worker.toml"]
+
+  hub-backtest-worker:
+    build:
+      context: .
+      dockerfile: hub/deploy/docker/Dockerfile.worker.dev
+    working_dir: /workspace/hub
+    entrypoint: ["air"]
+    volumes:
+      - ./hub:/workspace/hub
+      - hub_worker_user_data:/freqtrade/user_data
+      - hub_go_mod_cache:/go/pkg/mod
+      - hub_go_build_cache:/root/.cache/go-build
+    command: ["-c", ".air.backtest-worker.toml"]
+
+  hub-web:
+    build: !reset null
+    image: node:20-alpine
+    working_dir: /workspace
+    entrypoint:
+      - sh
+      - -lc
+      - corepack enable && pnpm install && exec "$@"
+      - --
+    environment:
+      API_BASE_URL: http://hub-gateway:8081
+    volumes:
+      - ./hub/web:/workspace
+      - hub_pnpm_store:/root/.local/share/pnpm/store
+    command: ["pnpm", "dev", "--host", "0.0.0.0", "--port", "5173"]
+    ports: !override
+      - "5173:5173"
+
+volumes:
+  hub_go_mod_cache:
+  hub_go_build_cache:
+  hub_pnpm_store:

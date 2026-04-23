@@ -1,0 +1,8 @@
+root = "."
+tmp_dir = "tmp/air-data-worker"
+
+[build]
+cmd = "go build -o ./tmp/air-data-worker/data-worker ./cmd/data-worker"
+bin = "./tmp/air-data-worker/data-worker"
+include_dir = ["cmd", "internal"]
+exclude_dir = ["web", "tmp", "bin"]

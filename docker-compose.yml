@@ -1,0 +1,249 @@
+---
+x-hub-required-env: &hub-required-env
+  HUB_DB_URL: ${HUB_DB_URL:?HUB_DB_URL is required}
+  HUB_REDIS_URL: ${HUB_REDIS_URL:?HUB_REDIS_URL is required}
+  HUB_S3_ENDPOINT: ${HUB_S3_ENDPOINT:?HUB_S3_ENDPOINT is required}
+  HUB_S3_ACCESS_KEY: ${HUB_S3_ACCESS_KEY:?HUB_S3_ACCESS_KEY is required}
+  HUB_S3_SECRET_KEY: ${HUB_S3_SECRET_KEY:?HUB_S3_SECRET_KEY is required}
+  HUB_S3_BUCKET: ${HUB_S3_BUCKET:?HUB_S3_BUCKET is required}
+  HUB_S3_USE_SSL: ${HUB_S3_USE_SSL:-false}
+  HUB_JWT_SECRET: ${HUB_JWT_SECRET:?HUB_JWT_SECRET is required}
+  HUB_MASTER_KEY: ${HUB_MASTER_KEY:?HUB_MASTER_KEY is required}
+  HUB_HTTP_ADDR: ${HUB_HTTP_ADDR:-:8081}
+  HUB_LOG_LEVEL: ${HUB_LOG_LEVEL:-info}
+
+x-hub-bootstrap-admin-env: &hub-bootstrap-admin-env
+  HUB_BOOTSTRAP_ADMIN_USERNAME: ${HUB_BOOTSTRAP_ADMIN_USERNAME:?HUB_BOOTSTRAP_ADMIN_USERNAME is required}
+  HUB_BOOTSTRAP_ADMIN_PASSWORD: ${HUB_BOOTSTRAP_ADMIN_PASSWORD:?HUB_BOOTSTRAP_ADMIN_PASSWORD is required}
+  HUB_BOOTSTRAP_ADMIN_ROLE: ${HUB_BOOTSTRAP_ADMIN_ROLE:?HUB_BOOTSTRAP_ADMIN_ROLE is required}
+
+x-hub-bootstrap-bot-env: &hub-bootstrap-bot-env
+  HUB_BOOTSTRAP_BOT_NAME: ${HUB_BOOTSTRAP_BOT_NAME:?HUB_BOOTSTRAP_BOT_NAME is required}
+  HUB_BOOTSTRAP_BOT_MODE: ${HUB_BOOTSTRAP_BOT_MODE:?HUB_BOOTSTRAP_BOT_MODE is required}
+  HUB_BOOTSTRAP_BOT_BASE_URL: ${HUB_BOOTSTRAP_BOT_BASE_URL:?HUB_BOOTSTRAP_BOT_BASE_URL is required}
+  HUB_BOOTSTRAP_BOT_WS_BASE_URL: ${HUB_BOOTSTRAP_BOT_WS_BASE_URL:?HUB_BOOTSTRAP_BOT_WS_BASE_URL is required}
+  HUB_BOOTSTRAP_BOT_USERNAME: ${HUB_BOOTSTRAP_BOT_USERNAME:?HUB_BOOTSTRAP_BOT_USERNAME is required}
+  HUB_BOOTSTRAP_BOT_PASSWORD: ${HUB_BOOTSTRAP_BOT_PASSWORD:?HUB_BOOTSTRAP_BOT_PASSWORD is required}
+  HUB_BOOTSTRAP_BOT_WS_TOKEN: ${HUB_BOOTSTRAP_BOT_WS_TOKEN:?HUB_BOOTSTRAP_BOT_WS_TOKEN is required}
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    env_file: .env
+    environment:
+      POSTGRES_DB: hub
+      POSTGRES_USER: hub
+      POSTGRES_PASSWORD: hub
+    ports:
+      - "55432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hub -d hub"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+
+  redis:
+    image: redis:7.2-alpine
+    env_file: .env
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "56379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+
+  minio:
+    image: minio/minio:RELEASE.2024-06-28T09-06-49Z
+    env_file: .env
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${HUB_S3_ACCESS_KEY:?HUB_S3_ACCESS_KEY is required}
+      MINIO_ROOT_PASSWORD: ${HUB_S3_SECRET_KEY:?HUB_S3_SECRET_KEY is required}
+    ports:
+      - "59000:9000"
+      - "59001:9001"
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "/usr/bin/bash -lc 'exec 3<>/dev/tcp/127.0.0.1/9000 && printf \"GET /minio/health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n\" >&3 && line=$$(head -n 1 <&3) && [[ \"$$line\" == *\"200 OK\"* ]]'",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+
+  minio-init:
+    image: minio/mc:RELEASE.2024-06-24T19-40-33Z
+    env_file: .env
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        attempts=0
+        until mc alias set local http://minio:9000 "${HUB_S3_ACCESS_KEY:?HUB_S3_ACCESS_KEY is required}" "${HUB_S3_SECRET_KEY:?HUB_S3_SECRET_KEY is required}"; do
+          attempts=$$((attempts + 1))
+          if [ "$$attempts" -ge 10 ]; then
+            exit 1
+          fi
+          sleep 1
+        done
+        attempts=0
+        until mc mb --ignore-existing "local/${HUB_S3_BUCKET:?HUB_S3_BUCKET is required}"; do
+          attempts=$$((attempts + 1))
+          if [ "$$attempts" -ge 10 ]; then
+            exit 1
+          fi
+          sleep 1
+        done
+    restart: "no"
+
+  hub-migrate:
+    build:
+      context: .
+      dockerfile: hub/deploy/docker/Dockerfile.go
+      target: runtime
+    env_file: .env
+    environment:
+      <<: *hub-required-env
+    command: ["/app/migrate"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  hub-seed-user:
+    build:
+      context: .
+      dockerfile: hub/deploy/docker/Dockerfile.go
+      target: runtime
+    env_file: .env
+    environment:
+      <<: [*hub-required-env, *hub-bootstrap-admin-env]
+    command: ["/app/seed-user"]
+    depends_on:
+      hub-migrate:
+        condition: service_completed_successfully
+    restart: "no"
+
+  freqtrade:
+    image: freqtradeorg/freqtrade:stable
+    env_file: .env
+    restart: unless-stopped
+    volumes:
+      - ./user_data:/freqtrade/user_data
+    ports:
+      - "${FREQTRADE_HOST_PORT:-8080}:8080"
+    command:
+      ["trade", "--logfile", "/freqtrade/user_data/logs/freqtrade.log", "--db-url", "sqlite:////freqtrade/user_data/tradesv3.sqlite", "--config", "/freqtrade/user_data/config.json", "--strategy", "ComposeSampleStrategy"]
+    healthcheck:
+      test:
+        ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/api/v1/ping').read()"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  hub-seed-bot:
+    build:
+      context: .
+      dockerfile: hub/deploy/docker/Dockerfile.go
+      target: runtime
+    env_file: .env
+    environment:
+      <<: [*hub-required-env, *hub-bootstrap-bot-env]
+    command: ["/app/seed-bot"]
+    depends_on:
+      hub-seed-user:
+        condition: service_completed_successfully
+      freqtrade:
+        condition: service_healthy
+    restart: "no"
+
+  hub-gateway:
+    build:
+      context: .
+      dockerfile: hub/deploy/docker/Dockerfile.go
+      target: runtime
+    env_file: .env
+    environment:
+      <<: *hub-required-env
+    command: ["/app/gateway"]
+    depends_on:
+      hub-migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    healthcheck:
+      test:
+        ["CMD-SHELL", "port=$${HUB_HTTP_ADDR##*:} && wget -q -O - \"http://127.0.0.1:$${port}/healthz\" >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    restart: unless-stopped
+
+  hub-data-worker:
+    build:
+      context: .
+      dockerfile: hub/deploy/docker/Dockerfile.worker
+    env_file: .env
+    environment:
+      <<: *hub-required-env
+    entrypoint: ["/app/data-worker"]
+    depends_on:
+      hub-migrate:
+        condition: service_completed_successfully
+    volumes:
+      - hub_worker_user_data:/freqtrade/user_data
+    restart: unless-stopped
+
+  hub-backtest-worker:
+    build:
+      context: .
+      dockerfile: hub/deploy/docker/Dockerfile.worker
+    env_file: .env
+    environment:
+      <<: *hub-required-env
+    entrypoint: ["/app/backtest-worker"]
+    depends_on:
+      hub-migrate:
+        condition: service_completed_successfully
+      minio:
+        condition: service_healthy
+    volumes:
+      - hub_worker_user_data:/freqtrade/user_data
+    restart: unless-stopped
+
+  hub-web:
+    build:
+      context: .
+      dockerfile: hub/deploy/docker/Dockerfile.web
+    env_file: .env
+    depends_on:
+      hub-gateway:
+        condition: service_healthy
+    ports:
+      - "5173:80"
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  redis_data:
+  minio_data:
+  hub_worker_user_data:

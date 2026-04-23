@@ -1,0 +1,122 @@
+package api
+
+import (
+	"net/http"
+
+	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
+
+	"github.com/freqtrade/hub/internal/bots"
+	"github.com/freqtrade/hub/internal/platform/httpx"
+)
+
+type BotsHandler struct {
+	bots          BotService
+	clientFactory BotMonitorClientFactory
+}
+
+func NewBotsHandler(botService BotService, clientFactory BotMonitorClientFactory) *BotsHandler {
+	return &BotsHandler{bots: botService, clientFactory: clientFactory}
+}
+
+func (h *BotsHandler) RegisterRoutes(group *gin.RouterGroup) {
+	group.GET("/bots", h.ListBots)
+	group.GET("/bots/:id/status", h.GetStatus)
+	group.GET("/bots/:id/count", h.GetCount)
+	group.GET("/bots/:id/profit", h.GetProfit)
+	group.GET("/bots/:id/locks", h.GetLocks)
+}
+
+func (h *BotsHandler) ListBots(c *gin.Context) {
+	items, err := h.bots.List(c.Request.Context())
+	if err != nil {
+		httpx.WriteError(c, err)
+		return
+	}
+
+	response := make([]gin.H, 0, len(items))
+	for _, item := range items {
+		response = append(response, gin.H{
+			"id":             item.ID,
+			"name":           item.Name,
+			"mode":           item.Mode,
+			"state":          item.State,
+			"version":        item.Version,
+			"api_version":    item.APIVersion,
+			"force_entry_on": item.ForceEntryOn,
+			"freqai_enabled": item.FreqAIEnabled,
+		})
+	}
+	httpx.WriteJSON(c, http.StatusOK, gin.H{"data": response})
+}
+
+func (h *BotsHandler) GetStatus(c *gin.Context) {
+	bot, client, ok := h.resolveClient(c)
+	if !ok {
+		return
+	}
+	status, err := client.Status(c.Request.Context(), bot.ID)
+	if err != nil {
+		httpx.WriteError(c, err)
+		return
+	}
+	httpx.WriteJSON(c, http.StatusOK, gin.H{"data": status})
+}
+
+func (h *BotsHandler) GetCount(c *gin.Context) {
+	bot, client, ok := h.resolveClient(c)
+	if !ok {
+		return
+	}
+	count, err := client.Count(c.Request.Context(), bot.ID)
+	if err != nil {
+		httpx.WriteError(c, err)
+		return
+	}
+	httpx.WriteJSON(c, http.StatusOK, gin.H{"data": gin.H{"current": count.Current, "max": count.MaxOpen, "total_stake": count.TotalStake}})
+}
+
+func (h *BotsHandler) GetProfit(c *gin.Context) {
+	bot, client, ok := h.resolveClient(c)
+	if !ok {
+		return
+	}
+	profit, err := client.Profit(c.Request.Context(), bot.ID)
+	if err != nil {
+		httpx.WriteError(c, err)
+		return
+	}
+	httpx.WriteJSON(c, http.StatusOK, gin.H{"data": profit})
+}
+
+func (h *BotsHandler) GetLocks(c *gin.Context) {
+	bot, client, ok := h.resolveClient(c)
+	if !ok {
+		return
+	}
+	locks, err := client.Locks(c.Request.Context(), bot.ID)
+	if err != nil {
+		httpx.WriteError(c, err)
+		return
+	}
+	httpx.WriteJSON(c, http.StatusOK, gin.H{"data": locks})
+}
+
+func (h *BotsHandler) resolveClient(c *gin.Context) (*bots.Bot, BotMonitorClient, bool) {
+	botID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		httpx.WriteError(c, &httpx.APIError{Status: http.StatusBadRequest, Code: "VALIDATION_ERROR", Message: "invalid bot id"})
+		return nil, nil, false
+	}
+	bot, err := h.bots.Get(c.Request.Context(), botID)
+	if err != nil {
+		httpx.WriteError(c, err)
+		return nil, nil, false
+	}
+	client := h.clientFactory(bot)
+	if client == nil {
+		httpx.WriteError(c, &httpx.APIError{Status: http.StatusBadGateway, Code: "UPSTREAM_ERROR", Message: "upstream client unavailable", Details: map[string]any{"upstream_status": http.StatusBadGateway}})
+		return nil, nil, false
+	}
+	return bot, client, true
+}

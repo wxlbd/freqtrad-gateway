@@ -1,0 +1,11 @@
+hub/bin/
+hub/web/node_modules/
+hub/web/dist/
+/.env
+hub/.env
+hub/tmp/
+.pnpm-store/
+/user_data/logs/
+/user_data/*.sqlite
+/user_data/*.sqlite-shm
+/user_data/*.sqlite-wal
