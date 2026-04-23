@@ -76,7 +76,7 @@
 
 ### 2.3 已验证的编排缺口
 
-- [hub/Makefile](/Users/wxl/GolandProjects/freqtrade/hub/Makefile:1) 的 `migrate` 当前调用 `go run ./cmd/gateway migrate`，但 `gateway` 没有参数化迁移入口
+- [hub/Makefile](/Users/wxl/GolandProjects/freqtrade/hub/Makefile:1) 的 `migrate` 当前调用 `go run ./cmd/gateway migrate`，但 [hub/cmd/gateway/main.go](/Users/wxl/GolandProjects/freqtrade/hub/cmd/gateway/main.go:1) 会在启动时无条件执行迁移，然后继续启动 HTTP 服务；本设计要求把迁移抽成独立入口，并从 gateway 启动链路中移除自动迁移
 - [hub/internal/platform/config/config.go](/Users/wxl/GolandProjects/freqtrade/hub/internal/platform/config/config.go:1) 只读取进程环境变量，不会自动加载 `.env`
 - [hub/cmd/data-worker/main.go](/Users/wxl/GolandProjects/freqtrade/hub/cmd/data-worker/main.go:1) 与 [hub/cmd/backtest-worker/main.go](/Users/wxl/GolandProjects/freqtrade/hub/cmd/backtest-worker/main.go:1) 都直接执行本机 `freqtrade` CLI
 - [hub/web/src/lib/api/client.ts](/Users/wxl/GolandProjects/freqtrade/hub/web/src/lib/api/client.ts:1) 与 [hub/web/src/lib/ws/client.ts](/Users/wxl/GolandProjects/freqtrade/hub/web/src/lib/ws/client.ts:1) 使用相对路径 `/api/hub/...`，说明基础模式必须提供反向代理层
@@ -145,6 +145,7 @@
 - `/Users/wxl/GolandProjects/freqtrade/docker-compose.yml`
 - `/Users/wxl/GolandProjects/freqtrade/docker-compose.dev.yml`
 - `/Users/wxl/GolandProjects/freqtrade/.env.example`
+- `/Users/wxl/GolandProjects/freqtrade/.gitignore` 更新，显式忽略根目录 `.env`
 - `/Users/wxl/GolandProjects/freqtrade/user_data/config.json`
 - `/Users/wxl/GolandProjects/freqtrade/user_data/strategies/ComposeSampleStrategy.py`
 - `/Users/wxl/GolandProjects/freqtrade/hub/deploy/docker/Dockerfile.go`
@@ -183,6 +184,7 @@
 - 初始化任务必须独立成一次性服务，不能依赖“某个长驻服务顺便做初始化”
 - Web 基础模式必须通过反向代理同域访问 Gateway
 - worker 运行镜像必须自带 `freqtrade` CLI
+- `hub-migrate` 是数据库迁移唯一入口；gateway 启动链路不再执行迁移
 - Compose 内置的默认账号与默认 bot 仅面向当前本地开发编排，不宣称为生产安全方案
 
 ---
@@ -203,6 +205,7 @@
 - 基于 Go 多阶段构建
 - 产出多个小型二进制
 - 不包含 `freqtrade` CLI
+- 运行时使用带最小 shell 工具的轻量基础镜像，便于 compose 健康检查
 
 原因：
 
@@ -221,11 +224,19 @@
 - 基于 `freqtradeorg/freqtrade:stable` 扩展
 - 拷入 Go worker 二进制
 - 复用镜像内现成的 `freqtrade` 命令
+- 使用独立命名卷 `hub_worker_user_data` 挂载到 worker 容器内的 `/freqtrade/user_data`
+- 不共享根目录 `./user_data`；bot 运行态目录与 worker 运行态目录严格分离
+- `data-worker` 只向 `hub_worker_user_data` 写数据，不写 bot 容器的配置目录
+- `datadir_ref` 在 worker 侧统一解析为 `/freqtrade/user_data/data/<sanitized_datadir_ref>`，禁止路径穿越
+- `data-worker` 调用 `freqtrade download-data` 时写入上述绝对目录
+- `backtest-worker` 使用对象存储中的 `strategy_ref` / `config_ref` 落地到临时工作目录，并以 `--userdir /freqtrade/user_data --datadir /freqtrade/user_data/data/<sanitized_datadir_ref>` 读取历史数据
+- worker 镜像内 Go 二进制使用 `CGO_ENABLED=0` 静态编译，降低运行时依赖耦合
 
 原因：
 
 - 当前 worker 是通过进程调用 `freqtrade` CLI，而不是调用容器外服务
 - 只有把 worker 与 CLI 放在同一镜像里，才能保证行为一致且不依赖宿主机 PATH
+- 当前 `hub` 代码并未定义 bot 的 `./user_data` 与 worker 的数据目录复用规则，因此必须在编排层明确隔离，避免回测和下载任务污染 bot 运行配置
 
 ### 5.3 `hub-web-runtime`
 
@@ -238,12 +249,14 @@
 - 第一阶段用 Node 构建 `hub/web`
 - 第二阶段用 Nginx 提供静态文件
 - 同时反代：
-  - `/api/hub` -> `http://hub-gateway:8081`
+  - `/api/hub/v1/` -> `http://hub-gateway:8081`
   - WebSocket `/api/hub/v1/ws` -> `http://hub-gateway:8081`
+- 显式拒绝 `/api/hub/internal/`
 
 原因：
 
 - 当前前端代码写死相对路径，基础模式必须由同域入口承接 API 与 WS
+- worker-only 内部接口不应通过浏览器同域入口暴露
 
 ### 5.4 `freqtrade`
 
@@ -256,6 +269,7 @@
 - 继续使用官方镜像
 - 挂载仓库内 `user_data/`
 - 启动命令由仓库内配置文件明确给出，不再依赖“镜像里可能存在的样例配置”
+- `freqtrade` 服务健康检查统一使用 `GET /api/v1/ping`
 
 ---
 
@@ -276,7 +290,6 @@ flowchart TD
   C --> H[hub-data-worker]
   C --> I[hub-backtest-worker]
   G --> J[hub-web]
-  F --> G
 ```
 
 ### 6.2 具体约束
@@ -287,9 +300,10 @@ flowchart TD
 - `hub-seed-bot` 必须在以下条件成立后启动：
   - `hub-migrate` 成功
   - `hub-seed-user` 成功
-  - `freqtrade` 健康
+  - `freqtrade` 的 `/api/v1/ping` 健康检查通过
 - `hub-gateway`、两个 worker 必须依赖 `hub-migrate` 成功
 - `hub-web` 必须依赖 `hub-gateway` 可用
+- `hub-gateway` 不依赖 `hub-seed-bot`；bot 初始化失败不应阻塞平台基础控制面启动
 
 ### 6.3 为什么不让 `hub-gateway` 顺便做 seed
 
@@ -298,6 +312,21 @@ flowchart TD
 - 初始化动作与长驻服务职责不同
 - 一次性任务失败时，必须得到清晰失败信号，而不是被长驻服务重启掩盖
 - 后续如果需要单独重跑 seed，可以直接运行一次性服务，而不影响网关生命周期
+
+### 6.4 迁移唯一入口
+
+本设计明确要求：
+
+- 新增 `cmd/migrate`
+- `hub-migrate` 成为数据库迁移唯一入口
+- 从 `hub-gateway` 启动链路中移除内嵌 `postgres.Migrate(...)`
+- [hub/Makefile](/Users/wxl/GolandProjects/freqtrade/hub/Makefile:1) 的 `migrate` 与 `run-hub` 分离，避免“迁移命令顺便启动服务”
+
+原因：
+
+- 迁移属于一次性初始化，不应混入长驻进程生命周期
+- 避免迁移失败时被 gateway 重启语义掩盖
+- 使 compose 依赖关系与本地开发命令保持一致
 
 ---
 
@@ -326,28 +355,43 @@ flowchart TD
 
 新增 `hub-seed-bot`，读取以下显式环境变量：
 
-- `HUB_BOOTSTRAP_BOT_NAME`
-- `HUB_BOOTSTRAP_BOT_MODE`
-- `HUB_BOOTSTRAP_BOT_BASE_URL`
-- `HUB_BOOTSTRAP_BOT_WS_BASE_URL`
-- `HUB_BOOTSTRAP_BOT_USERNAME`
-- `HUB_BOOTSTRAP_BOT_PASSWORD`
-- `HUB_BOOTSTRAP_BOT_WS_TOKEN`
+  - `HUB_BOOTSTRAP_BOT_NAME`
+  - `HUB_BOOTSTRAP_BOT_MODE`
+  - `HUB_BOOTSTRAP_BOT_BASE_URL`
+  - `HUB_BOOTSTRAP_BOT_WS_BASE_URL`
+  - `HUB_BOOTSTRAP_BOT_USERNAME`
+  - `HUB_BOOTSTRAP_BOT_PASSWORD`
+  - `HUB_BOOTSTRAP_BOT_WS_TOKEN`
 
 行为定义：
 
 - 在写入 Hub 数据库前，先向 `freqtrade` 执行最小验证：
   - `POST /api/v1/token/login`
-  - `GET /api/v1/health`
+- 登录成功即视为上游地址与凭据有效，不再依赖额外的 `/api/v1/health` 探针
 - 验证失败则直接退出，不写入错误 bot 记录
-- 验证成功后，通过 `bots.Service.Register(...)` 走现有加密存储链路
-- 若 bot 已存在，则按名称查找并更新地址与凭据，而不是重复插入
+- 新增 `bots.Service.UpsertByName(ctx, RegisterInput)` 作为唯一 seed 入口
+- `UpsertByName` 的语义为：
+  - bot 不存在：创建 bot 与 credentials
+  - bot 已存在：更新 `base_url`、`ws_base_url`，并轮换加密凭据
+- `hub-seed-bot` 不直接绕过 service 操作 repository，不自行实现加密逻辑
 
 ### 7.3 为什么默认启用 Bot Seed
 
 如果只启动 `freqtrade` 容器但不自动注册到 Hub，用户首次使用仍需手工补录一遍地址与凭据，这与“整套服务一键可用”的目标不一致。
 
 因此本设计默认包含 `hub-seed-bot`。
+
+### 7.4 为什么必须扩展 `bots.Service`
+
+当前 [hub/internal/bots/service.go](/Users/wxl/GolandProjects/freqtrade/hub/internal/bots/service.go:1) 中的 `Update` 只支持更新 `name`、`base_url`、`ws_base_url`，不支持凭据轮换。
+
+因此本设计不采用“存在则跳过”的弱幂等策略，也不允许 seed 任务绕过 service 自行加密写库，而是明确要求扩展 service/repository：
+
+- `Repository.FindByName(ctx, name)`
+- `Repository.RotateCredentials(ctx, botID, creds)`
+- `Service.UpsertByName(ctx, RegisterInput)`
+
+这样才能让 compose 重启、地址变更或凭据变更都保持幂等。
 
 ---
 
@@ -368,7 +412,9 @@ flowchart TD
 
 - API server 必须启用
 - WebSocket 必须可用
+- `dry_run` 必须硬编码为 `true`
 - 配置中使用与 `hub-seed-bot` 对齐的开发凭据
+- 默认交易所配置必须面向 dry-run 本地开发，不允许把真实 live 交易作为默认值
 - 策略文件由仓库显式提供，不依赖官方镜像里“可能存在的样例策略”
 
 ### 8.3 边界
@@ -389,12 +435,41 @@ flowchart TD
 - 宿主机访问端口
 - 默认环境文件装载
 
+环境变量策略：
+
+- `docker-compose.yml` 通过 `env_file: .env` 读取本地开发配置
+- `.env.example` 提供所有必填变量示例
+- 根目录 `.env` 必须加入 `.gitignore`
+- 缺失以下变量时必须 fail-fast：
+  - `HUB_DB_URL`
+  - `HUB_REDIS_URL`
+  - `HUB_S3_ENDPOINT`
+  - `HUB_S3_ACCESS_KEY`
+  - `HUB_S3_SECRET_KEY`
+  - `HUB_S3_BUCKET`
+  - `HUB_JWT_SECRET`
+  - `HUB_MASTER_KEY`
+  - `HUB_BOOTSTRAP_ADMIN_USERNAME`
+  - `HUB_BOOTSTRAP_ADMIN_PASSWORD`
+  - `HUB_BOOTSTRAP_ADMIN_ROLE`
+  - `HUB_BOOTSTRAP_BOT_NAME`
+  - `HUB_BOOTSTRAP_BOT_MODE`
+  - `HUB_BOOTSTRAP_BOT_BASE_URL`
+  - `HUB_BOOTSTRAP_BOT_WS_BASE_URL`
+  - `HUB_BOOTSTRAP_BOT_USERNAME`
+  - `HUB_BOOTSTRAP_BOT_PASSWORD`
+  - `HUB_BOOTSTRAP_BOT_WS_TOKEN`
+
+以下变量允许有默认值，不纳入 fail-fast：
+
+- `FREQTRADE_HOST_PORT`
+
 ### 9.2 端口策略
 
 宿主机暴露端口统一为：
 
 - `5173` -> `hub-web`
-- `8080` -> `freqtrade`
+- `${FREQTRADE_HOST_PORT:-8080}` -> `freqtrade`
 - `55432` -> `postgres`
 - `56379` -> `redis`
 - `59000` -> `minio API`
@@ -416,6 +491,13 @@ flowchart TD
 
 - compose 需要可靠的长驻服务健康探针
 - 当前仓库没有现成的 Hub 网关健康检查入口
+
+实现要求：
+
+- `/healthz` 挂在 `router` 根级，不经过 JWT 或 RBAC
+- `/healthz` 只表示进程存活，不承担数据库/Redis readiness 语义
+- 如需更细粒度探针，后续另增 `/readyz`，不纳入本次范围
+- `hub-go-runtime` 的 compose `healthcheck.test` 使用镜像内自带的 `wget` 访问 `http://127.0.0.1:8081/healthz`
 
 ---
 
@@ -450,6 +532,8 @@ flowchart TD
 - 挂载 `hub/` 源码
 - 使用文件监听器包裹 `go run`
 - 代码变更时自动重新编译并重启对应进程
+
+推荐使用 `air`；如果实现阶段选择其他等价工具，需要保持三类 Go 进程的热更新行为一致。
 
 这里不使用“裸 `go run` + 手工重启”，因为那不满足开发模式的热更新目标。
 
