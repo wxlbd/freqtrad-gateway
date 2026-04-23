@@ -93,9 +93,27 @@ func NewFreqtradeClient(baseURL string, sessions *SessionStore, httpClient *http
 }
 
 func (c *FreqtradeClient) Login(ctx context.Context, username, password string) (access, refresh string, expiresAt time.Time, err error) {
-	var response tokenResponse
-	err = c.postJSON(ctx, "/api/v1/token/login", map[string]string{"username": username, "password": password}, &response, "")
+	requestCtx, cancel := withTimeout(ctx)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(requestCtx, http.MethodPost, c.baseURL+"/api/v1/token/login", nil)
 	if err != nil {
+		return "", "", time.Time{}, err
+	}
+	req.SetBasicAuth(username, password)
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return "", "", time.Time{}, err
+	}
+	defer resp.Body.Close()
+
+	if err := mapStatusError(resp.StatusCode); err != nil {
+		return "", "", time.Time{}, err
+	}
+
+	var response tokenResponse
+	if err := json.NewDecoder(resp.Body).Decode(&response); err != nil {
 		return "", "", time.Time{}, err
 	}
 	return response.AccessToken, response.RefreshToken, parseExpiry(response.AccessToken, time.Now().Add(10*time.Minute)), nil

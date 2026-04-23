@@ -47,12 +47,14 @@ services:
     entrypoint:
       - sh
       - -lc
-      - corepack enable && pnpm install && exec "$@"
+      - npm install -g pnpm@10.28.2 && pnpm install --config.confirmModulesPurge=false && exec "$@"
       - --
     environment:
       API_BASE_URL: http://hub-gateway:8081
+      CI: "true"
     volumes:
       - ./hub/web:/workspace
+      - hub_web_node_modules:/workspace/node_modules
       - hub_pnpm_store:/root/.local/share/pnpm/store
     command: ["pnpm", "dev", "--host", "0.0.0.0", "--port", "5173"]
     ports: !override
@@ -61,4 +63,5 @@ services:
 volumes:
   hub_go_mod_cache:
   hub_go_build_cache:
+  hub_web_node_modules:
   hub_pnpm_store:

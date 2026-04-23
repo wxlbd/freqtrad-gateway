@@ -26,6 +26,13 @@ func TestFreqtradeClientAuth_LoginReturnsParsedTokens(t *testing.T) {
 		if r.URL.Path != "/api/v1/token/login" {
 			t.Fatalf("path = %q, want /api/v1/token/login", r.URL.Path)
 		}
+		username, password, ok := r.BasicAuth()
+		if !ok {
+			t.Fatal("BasicAuth() ok = false, want true")
+		}
+		if username != "ft-user" || password != "ft-pass" {
+			t.Fatalf("basic auth = (%q, %q), want (%q, %q)", username, password, "ft-user", "ft-pass")
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write(fixture)
 	}))

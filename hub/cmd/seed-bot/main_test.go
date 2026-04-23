@@ -4,7 +4,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -71,14 +70,14 @@ func TestSeedBot_Run_ValidatesLoginAndUpsertsBot(t *testing.T) {
 
 		loginCalls.Add(1)
 
-		var body map[string]string
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			requestErrs.Reportf("Decode() error = %v", err)
-			http.Error(w, "invalid body", http.StatusBadRequest)
+		username, password, ok := r.BasicAuth()
+		if !ok {
+			requestErrs.Reportf("BasicAuth() ok = false, want true")
+			http.Error(w, "missing basic auth", http.StatusBadRequest)
 			return
 		}
-		if body["username"] != "ftbot" || body["password"] != "ftbotpass" {
-			requestErrs.Reportf("login body = %#v", body)
+		if username != "ftbot" || password != "ftbotpass" {
+			requestErrs.Reportf("basic auth = (%q, %q)", username, password)
 			http.Error(w, "unexpected credentials", http.StatusBadRequest)
 			return
 		}
@@ -135,14 +134,14 @@ func TestSeedBot_Run_ValidatesLoginAndUpsertsBot(t *testing.T) {
 			return
 		}
 		loginCalls.Add(1)
-		var body map[string]string
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			requestErrs.Reportf("Decode() error = %v", err)
-			http.Error(w, "invalid body", http.StatusBadRequest)
+		username, password, ok := r.BasicAuth()
+		if !ok {
+			requestErrs.Reportf("BasicAuth() ok = false, want true")
+			http.Error(w, "missing basic auth", http.StatusBadRequest)
 			return
 		}
-		if body["username"] != "ftbot-2" || body["password"] != "ftbotpass-2" {
-			requestErrs.Reportf("login body = %#v", body)
+		if username != "ftbot-2" || password != "ftbotpass-2" {
+			requestErrs.Reportf("basic auth = (%q, %q)", username, password)
 			http.Error(w, "unexpected credentials", http.StatusBadRequest)
 			return
 		}
