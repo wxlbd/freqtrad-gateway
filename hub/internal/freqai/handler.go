@@ -19,12 +19,14 @@ func NewHandler(service *Service) *Handler {
 
 func (h *Handler) RegisterRoutes(group *gin.RouterGroup) {
 	group.GET("/bots/:id/freqai/summary", h.Summary)
+	group.GET("/bots/:id/freqai/predictions", h.Predictions)
+	group.GET("/bots/:id/freqai/training", h.Training)
+	group.GET("/bots/:id/freqai/features", h.Features)
 }
 
 func (h *Handler) Summary(c *gin.Context) {
-	botID, err := uuid.Parse(c.Param("id"))
-	if err != nil {
-		httpx.WriteError(c, &httpx.APIError{Status: http.StatusBadRequest, Code: "VALIDATION_ERROR", Message: "invalid bot id"})
+	botID, ok := parseBotID(c)
+	if !ok {
 		return
 	}
 	capability, err := h.service.Detect(c.Request.Context(), botID)
@@ -37,4 +39,52 @@ func (h *Handler) Summary(c *gin.Context) {
 		return
 	}
 	httpx.WriteJSON(c, http.StatusOK, gin.H{"data": capability})
+}
+
+func (h *Handler) Predictions(c *gin.Context) {
+	botID, ok := parseBotID(c)
+	if !ok {
+		return
+	}
+	payload, err := h.service.Predictions(c.Request.Context(), botID)
+	if err != nil {
+		httpx.WriteError(c, err)
+		return
+	}
+	httpx.WriteJSON(c, http.StatusOK, gin.H{"data": payload})
+}
+
+func (h *Handler) Training(c *gin.Context) {
+	botID, ok := parseBotID(c)
+	if !ok {
+		return
+	}
+	payload, err := h.service.Training(c.Request.Context(), botID)
+	if err != nil {
+		httpx.WriteError(c, err)
+		return
+	}
+	httpx.WriteJSON(c, http.StatusOK, gin.H{"data": payload})
+}
+
+func (h *Handler) Features(c *gin.Context) {
+	botID, ok := parseBotID(c)
+	if !ok {
+		return
+	}
+	payload, err := h.service.Features(c.Request.Context(), botID)
+	if err != nil {
+		httpx.WriteError(c, err)
+		return
+	}
+	httpx.WriteJSON(c, http.StatusOK, gin.H{"data": payload})
+}
+
+func parseBotID(c *gin.Context) (uuid.UUID, bool) {
+	botID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		httpx.WriteError(c, &httpx.APIError{Status: http.StatusBadRequest, Code: "VALIDATION_ERROR", Message: "invalid bot id"})
+		return uuid.Nil, false
+	}
+	return botID, true
 }

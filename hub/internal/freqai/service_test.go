@@ -103,3 +103,73 @@ func TestHandlerSummary_Enabled_OmitsFeatureColumns(t *testing.T) {
 		t.Fatalf("target_columns = %v, want [&s-up]", targets)
 	}
 }
+
+func TestHandlerFeatures_FiltersRawPercentColumns(t *testing.T) {
+	t.Parallel()
+
+	handler := NewHandler(NewService(func(context.Context, uuid.UUID) (map[string]any, error) {
+		return map[string]any{"freqai": map[string]any{"enabled": true, "feature_columns": []any{"%-rsi", "%%-rsi", "%%-volume"}}}, nil
+	}))
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	router.GET("/api/hub/v1/bots/:id/freqai/features", handler.Features)
+
+	recorder := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api/hub/v1/bots/"+uuid.Must(uuid.NewRandom()).String()+"/freqai/features", nil)
+	router.ServeHTTP(recorder, req)
+
+	if got := recorder.Code; got != http.StatusOK {
+		t.Fatalf("status = %d, want %d", got, http.StatusOK)
+	}
+	body := recorder.Body.String()
+	if strings.Contains(body, `"%-rsi"`) {
+		t.Fatalf("body leaked raw feature columns: %s", body)
+	}
+	if !strings.Contains(body, `"%%-rsi"`) || !strings.Contains(body, `"%%-volume"`) {
+		t.Fatalf("body missing feature columns: %s", body)
+	}
+}
+
+func TestHandlerPredictions_Disabled_Returns409(t *testing.T) {
+	t.Parallel()
+
+	handler := NewHandler(NewService(func(context.Context, uuid.UUID) (map[string]any, error) {
+		return map[string]any{"freqai": map[string]any{"enabled": false}}, nil
+	}))
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	router.GET("/api/hub/v1/bots/:id/freqai/predictions", handler.Predictions)
+
+	recorder := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api/hub/v1/bots/"+uuid.Must(uuid.NewRandom()).String()+"/freqai/predictions", nil)
+	router.ServeHTTP(recorder, req)
+
+	if got := recorder.Code; got != http.StatusConflict {
+		t.Fatalf("status = %d, want %d", got, http.StatusConflict)
+	}
+	if !strings.Contains(recorder.Body.String(), "FEATURE_NOT_ENABLED") {
+		t.Fatalf("body = %s", recorder.Body.String())
+	}
+}
+
+func TestHandlerTraining_EnabledWithoutSource_ReturnsModeUnavailable(t *testing.T) {
+	t.Parallel()
+
+	handler := NewHandler(NewService(func(context.Context, uuid.UUID) (map[string]any, error) {
+		return map[string]any{"freqai": map[string]any{"enabled": true}}, nil
+	}))
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	router.GET("/api/hub/v1/bots/:id/freqai/training", handler.Training)
+
+	recorder := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api/hub/v1/bots/"+uuid.Must(uuid.NewRandom()).String()+"/freqai/training", nil)
+	router.ServeHTTP(recorder, req)
+
+	if got := recorder.Code; got != http.StatusConflict {
+		t.Fatalf("status = %d, want %d", got, http.StatusConflict)
+	}
+	if !strings.Contains(recorder.Body.String(), "FEATURE_NOT_AVAILABLE_IN_MODE") {
+		t.Fatalf("body = %s", recorder.Body.String())
+	}
+}
