@@ -12,6 +12,20 @@ type Subscriber = {
   onMsg: (ev: Envelope) => void;
 };
 
+type WSHooks = {
+  getAccessToken?: () => string | undefined;
+};
+
+const wsConfig: Required<WSHooks> = {
+  getAccessToken: () => undefined,
+};
+
+const jwtSubprotocol = "hub.jwt";
+
+export function configureWSClient(nextHooks: WSHooks): void {
+  wsConfig.getAccessToken = nextHooks.getAccessToken ?? (() => undefined);
+}
+
 export class WSClient {
   private socket?: WebSocket;
   private subscribers = new Set<Subscriber>();
@@ -45,7 +59,10 @@ export class WSClient {
       new Set(Array.from(this.subscribers).flatMap((subscriber) => subscriber.botIds)),
     );
 
-    this.socket = new WebSocket(`/api/hub/v1/ws?bot_ids=${botIds.join(",")}`);
+    const protocols = this.buildSocketProtocols();
+    this.socket = protocols.length === 0
+      ? new WebSocket(this.buildSocketURL(botIds))
+      : new WebSocket(this.buildSocketURL(botIds), protocols);
     this.socket.onopen = () => {
       this.reconnectDelay = 1_000;
       this.socket?.send(
@@ -93,6 +110,18 @@ export class WSClient {
       window.clearTimeout(this.reconnectTimer);
       this.reconnectTimer = undefined;
     }
+  }
+
+  private buildSocketURL(botIds: string[]) {
+    const url = new URL(`/api/hub/v1/ws?bot_ids=${botIds.join(",")}`, window.location.origin);
+
+    url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+    return url.toString();
+  }
+
+  private buildSocketProtocols() {
+    const accessToken = wsConfig.getAccessToken();
+    return accessToken ? [jwtSubprotocol, accessToken] : [];
   }
 }
 

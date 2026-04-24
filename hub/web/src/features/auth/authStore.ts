@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
 import { ApiError, apiRequest, configureApiClient } from "../../lib/api/client";
+import { configureWSClient } from "../../lib/ws/client";
 
 type UserRole = "admin" | "operator" | "viewer";
 
@@ -101,4 +102,8 @@ configureApiClient({
   getAccessToken: () => useAuth.getState().accessToken,
   refreshTokens: () => useAuth.getState().refreshSession(),
   onUnauthorized: () => useAuth.getState().logout(),
+});
+
+configureWSClient({
+  getAccessToken: () => useAuth.getState().accessToken,
 });
