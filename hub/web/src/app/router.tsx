@@ -12,6 +12,7 @@ import { DashboardPage } from "../features/dashboard/DashboardPage";
 import { FreqAIPage } from "../features/freqai/FreqAIPage";
 import { LoginPage } from "../features/auth/LoginPage";
 import { RuntimeConfigPage } from "../features/runtime-config/RuntimeConfigPage";
+import { SettingsPage } from "../features/settings/SettingsPage";
 import { useAuth } from "../features/auth/authStore";
 import { AppShell } from "./AppShell";
 
@@ -135,7 +136,7 @@ export function createAppRoutes(isAuthenticated?: () => boolean) {
         },
         {
           path: "settings",
-          element: <RoutePlaceholder title="系统设置" />,
+          element: <SettingsPage />,
         },
       ],
     },

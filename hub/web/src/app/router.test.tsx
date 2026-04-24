@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createAppRoutes } from "./router";
 import { useAuth } from "../features/auth/authStore";
+import { stubBrowserLayout } from "../test/matchMedia";
 
 describe("router", () => {
   beforeEach(() => {
@@ -14,6 +15,7 @@ describe("router", () => {
     vi.restoreAllMocks();
     vi.stubGlobal("AbortController", window.AbortController);
     vi.stubGlobal("Request", window.Request);
+    stubBrowserLayout(vi);
   });
 
   afterEach(() => {
@@ -168,5 +170,25 @@ describe("router", () => {
       expect(screen.getByTestId("bot-workspace-title")).toHaveTextContent("compose-bot");
       expect(screen.getByTestId("bot-open-trades")).toHaveTextContent("0");
     });
+  });
+
+  it("router.tsx_SettingsRouteExists", async () => {
+    useAuth.setState({
+      accessToken: "a1",
+      refreshToken: "r1",
+      user: {
+        id: "u1",
+        username: "alice",
+        role: "admin",
+      },
+    });
+
+    const router = createMemoryRouter(createAppRoutes(), {
+      initialEntries: ["/settings"],
+    });
+
+    render(<RouterProvider router={router} />);
+
+    expect(await screen.findByTestId("settings-page")).toBeInTheDocument();
   });
 });

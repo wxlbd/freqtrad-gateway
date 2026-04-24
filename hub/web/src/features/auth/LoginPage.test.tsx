@@ -4,6 +4,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { configureApiClient } from "../../lib/api/client";
+import { stubBrowserLayout } from "../../test/matchMedia";
 import { LoginPage } from "./LoginPage";
 import { useAuth } from "./authStore";
 
@@ -13,6 +14,7 @@ describe("LoginPage", () => {
     useAuth.getState().logout();
     configureApiClient({});
     vi.restoreAllMocks();
+    stubBrowserLayout(vi);
   });
 
   it("LoginPage_SubmitsAndPersistsToken", async () => {
@@ -48,6 +50,14 @@ describe("LoginPage", () => {
       expect(useAuth.getState().accessToken).toBe("a1");
       expect(useAuth.getState().user?.username).toBe("alice");
     });
+  });
+
+  it("LoginPage_RendersAntDesignForm", () => {
+    render(<LoginPage />);
+
+    expect(screen.getByTestId("login-page")).toBeInTheDocument();
+    expect(screen.getByRole("form", { name: "登录表单" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "登录" })).toHaveClass("ant-btn");
   });
 
   it("LoginPage_WrongPassword_ShowsErrorFromApiErrorCode", async () => {

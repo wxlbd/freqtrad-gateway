@@ -1,7 +1,24 @@
-import { FormEvent, useState } from "react";
+import { LockOutlined, UserOutlined } from "@ant-design/icons";
+import { Alert, Button, Card, ConfigProvider, Form, Input, Space, Typography } from "antd";
+import { useState } from "react";
 
+import { antdLocale, workbenchTheme } from "../../app/theme";
 import { ApiError } from "../../lib/api/client";
 import { useAuth } from "./authStore";
+
+type LoginValues = {
+  username: string;
+  password: string;
+};
+
+type LoginFormProps = {
+  error?: string;
+  loading: boolean;
+  onFinish: (values: LoginValues) => Promise<void>;
+};
+
+const usernameRules = [{ required: true, message: "请输入用户名" }];
+const passwordRules = [{ required: true, message: "请输入密码" }];
 
 function mapErrorCode(code?: string) {
   if (code === "INVALID_CREDENTIALS") {
@@ -11,69 +28,77 @@ function mapErrorCode(code?: string) {
   return "登录失败，请稍后重试";
 }
 
+function LoginHeader() {
+  return (
+    <Space orientation="vertical" size={4}>
+      <Typography.Title level={2}>Freqtrade Hub</Typography.Title>
+      <Typography.Text type="secondary">交易工作台访问认证</Typography.Text>
+    </Space>
+  );
+}
+
+function LoginForm({ error, loading, onFinish }: LoginFormProps) {
+  return (
+    <Form<LoginValues>
+      aria-label="登录表单"
+      className="login-form"
+      layout="vertical"
+      requiredMark={false}
+      onFinish={onFinish}
+    >
+      <Form.Item label="用户名" name="username" rules={usernameRules}>
+        <Input autoComplete="username" prefix={<UserOutlined />} size="large" />
+      </Form.Item>
+      <Form.Item label="密码" name="password" rules={passwordRules}>
+        <Input.Password
+          autoComplete="current-password"
+          prefix={<LockOutlined />}
+          size="large"
+        />
+      </Form.Item>
+
+      {error ? <Alert data-testid="login-error" showIcon title={error} type="error" /> : null}
+
+      <Button
+        aria-label="登录"
+        block
+        htmlType="submit"
+        loading={loading}
+        size="large"
+        type="primary"
+      >
+        登录
+      </Button>
+    </Form>
+  );
+}
+
 export function LoginPage() {
   const login = useAuth((state) => state.login);
-  const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>();
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function handleFinish(values: LoginValues) {
     setLoading(true);
     setError(undefined);
 
     try {
-      await login(username, password);
+      await login(values.username, values.password);
     } catch (cause) {
-      if (cause instanceof ApiError) {
-        setError(mapErrorCode(cause.code));
-      } else {
-        setError(mapErrorCode());
-      }
+      setError(cause instanceof ApiError ? mapErrorCode(cause.code) : mapErrorCode());
     } finally {
       setLoading(false);
     }
   }
 
   return (
-    <section className="mx-auto max-w-md rounded-2xl border border-zinc-800 bg-zinc-900/70 p-8 shadow-2xl shadow-black/20">
-      <h1 className="mb-6 text-2xl font-semibold text-zinc-100" data-testid="login-page">
-        登录页
-      </h1>
-      <form className="space-y-4" onSubmit={handleSubmit}>
-        <label className="block text-sm text-zinc-300">
-          用户名
-          <input
-            aria-label="用户名"
-            className="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-zinc-100 outline-none focus:border-zinc-500"
-            value={username}
-            onChange={(event) => setUsername(event.target.value)}
-          />
-        </label>
-        <label className="block text-sm text-zinc-300">
-          密码
-          <input
-            aria-label="密码"
-            className="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-zinc-100 outline-none focus:border-zinc-500"
-            type="password"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-          />
-        </label>
-        {error ? (
-          <p className="text-sm text-rose-300" data-testid="login-error">
-            {error}
-          </p>
-        ) : null}
-        <button
-          className="w-full rounded-lg bg-zinc-100 px-4 py-2 text-sm font-medium text-zinc-950 transition hover:bg-zinc-200 disabled:cursor-not-allowed disabled:opacity-60"
-          disabled={loading}
-          type="submit"
-        >
-          {loading ? "登录中..." : "登录"}
-        </button>
-      </form>
-    </section>
+    <ConfigProvider locale={antdLocale} theme={workbenchTheme}>
+      <main className="login-page" data-testid="login-page">
+        <Card className="login-card">
+          <LoginHeader />
+          <LoginForm error={error} loading={loading} onFinish={handleFinish} />
+        </Card>
+      </main>
+    </ConfigProvider>
   );
 }

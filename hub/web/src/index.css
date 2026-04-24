@@ -13,6 +13,39 @@ body {
   background: #f4f6f8;
 }
 
+.login-page {
+  display: grid;
+  min-height: 100vh;
+  place-items: center;
+  padding: 24px;
+  background:
+    linear-gradient(135deg, rgba(15, 23, 42, 0.94), rgba(30, 64, 175, 0.72)),
+    radial-gradient(circle at 20% 10%, rgba(20, 184, 166, 0.16), transparent 28%),
+    #0f172a;
+}
+
+.login-card {
+  width: min(100%, 420px);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.34);
+}
+
+.login-card .ant-card-body {
+  padding: 32px;
+}
+
+.login-card .ant-typography {
+  margin-bottom: 0;
+}
+
+.login-form {
+  margin-top: 28px;
+}
+
+.login-form .ant-alert {
+  margin-bottom: 16px;
+}
+
 .hub-shell {
   min-height: 100vh;
 }
@@ -42,4 +75,20 @@ body {
   min-height: calc(100vh - 64px);
   padding: 24px;
   overflow: auto;
+}
+
+.page-heading {
+  margin-bottom: 16px;
+}
+
+.page-heading .ant-typography {
+  margin-bottom: 0;
+}
+
+.settings-page {
+  max-width: 1200px;
+}
+
+.settings-capability-card {
+  margin-top: 16px;
 }
