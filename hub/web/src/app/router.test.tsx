@@ -2,7 +2,7 @@ import "@testing-library/jest-dom/vitest";
 
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { RouterProvider, createMemoryRouter } from "react-router-dom";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createAppRoutes } from "./router";
 import { useAuth } from "../features/auth/authStore";
@@ -14,6 +14,10 @@ describe("router", () => {
     vi.restoreAllMocks();
     vi.stubGlobal("AbortController", window.AbortController);
     vi.stubGlobal("Request", window.Request);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   it("router.tsx_ProtectedRouteRedirects", async () => {
