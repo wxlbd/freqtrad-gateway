@@ -139,3 +139,28 @@ body {
   border-radius: 6px;
   background: #f9fafb;
 }
+
+.backtests-page,
+.backtest-detail-page,
+.data-center-page {
+  max-width: 1320px;
+}
+
+.backtest-create-form,
+.data-pairlist-result {
+  margin-top: 24px;
+}
+
+.backtest-section-card {
+  margin-top: 16px;
+}
+
+.backtest-json-block {
+  max-height: 320px;
+  margin: 0;
+  padding: 16px;
+  overflow: auto;
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+  background: #f9fafb;
+}

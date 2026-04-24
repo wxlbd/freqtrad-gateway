@@ -6,6 +6,7 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createQueryClient } from "../../app/query-client";
+import { stubBrowserLayout } from "../../test/matchMedia";
 import { BacktestsPage } from "./BacktestsPage";
 
 function LocationProbe() {
@@ -18,6 +19,7 @@ describe("BacktestsPage", () => {
 
   beforeEach(() => {
     vi.restoreAllMocks();
+    stubBrowserLayout(vi);
   });
 
   afterEach(() => {
@@ -57,6 +59,38 @@ describe("BacktestsPage", () => {
 
     expect(await screen.findByTestId("backtest-empty")).toHaveTextContent("暂无回测任务");
   });
+
+  it("BacktestsPage_CreateWizardSubmitsBacktest", async () => {
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        return jsonResponse({ task_id: "task-1", status: "queued" }, 201);
+      }
+
+      return jsonResponse([]);
+    });
+    globalThis.fetch = fetchMock as typeof fetch;
+
+    renderBacktestsPage();
+
+    fireEvent.click(await screen.findByTestId("backtest-create"));
+    fireEvent.change(screen.getByLabelText("Launch Manifest ID"), {
+      target: { value: "11111111-1111-1111-1111-111111111111" },
+    });
+    fireEvent.change(screen.getByLabelText("Data Snapshot ID"), {
+      target: { value: "22222222-2222-2222-2222-222222222222" },
+    });
+    fireEvent.change(screen.getByLabelText("Strategy Ref"), {
+      target: { value: "s3://strategy" },
+    });
+    fireEvent.click(screen.getByText("提交回测"));
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining("/api/hub/v1/backtests"),
+        expect.objectContaining({ method: "POST" }),
+      );
+    });
+  });
 });
 
 function renderBacktestsPage() {
@@ -73,10 +107,12 @@ function renderBacktestsPage() {
 }
 
 function mockBacktestsFetch(items: unknown[]) {
-  globalThis.fetch = vi.fn().mockResolvedValue(
-    new Response(JSON.stringify({ data: items }), {
-      status: 200,
-      headers: { "Content-Type": "application/json" },
-    }),
-  ) as typeof fetch;
+  globalThis.fetch = vi.fn(async () => jsonResponse(items)) as typeof fetch;
+}
+
+function jsonResponse(data: unknown, status = 200) {
+  return new Response(JSON.stringify({ data }), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
 }

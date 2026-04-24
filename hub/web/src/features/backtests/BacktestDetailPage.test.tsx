@@ -6,6 +6,7 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createQueryClient } from "../../app/query-client";
+import { stubBrowserLayout } from "../../test/matchMedia";
 import { useAuth } from "../auth/authStore";
 import { BacktestDetailPage } from "./BacktestDetailPage";
 
@@ -20,6 +21,7 @@ describe("BacktestDetailPage", () => {
 
   beforeEach(() => {
     vi.restoreAllMocks();
+    stubBrowserLayout(vi);
     useAuth.setState({ user: undefined, accessToken: undefined, refreshToken: undefined });
     globalThis.confirm = vi.fn(() => true);
   });
@@ -93,6 +95,9 @@ describe("BacktestDetailPage", () => {
   it("BacktestDetailPage_PublishSuccessNavigatesToDeployment", async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
+      if (url.endsWith("/backtests/task-1")) {
+        return jsonResponse(buildBacktestDetail());
+      }
       if (url.includes("/backtests/task-1/validations")) {
         return jsonResponse({
           publishability: { status: "publishable", reason: "" },
@@ -132,6 +137,35 @@ describe("BacktestDetailPage", () => {
       expect(screen.getByTestId("current-path")).toHaveTextContent("/deployments/dep-1");
     });
   });
+
+  it("BacktestDetailPage_LivePublishRequiresConfirmPhrase", async () => {
+    useAuth.setState({
+      user: { id: "u1", username: "admin", role: "admin" },
+      accessToken: "token",
+      refreshToken: "refresh",
+    });
+    const fetchMock = mockFetchSequence({
+      publishability: { status: "publishable", reason: "" },
+      gates: [
+        { gate_type: "lookahead", status: "passed" },
+        { gate_type: "recursive", status: "passed" },
+      ],
+    });
+
+    renderPage();
+
+    const button = await screen.findByTestId("publish-live");
+    await waitFor(() => expect(button).not.toBeDisabled());
+    fireEvent.click(button);
+    fireEvent.change(screen.getByLabelText("确认词"), {
+      target: { value: "WRONG" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "确认发布" }));
+
+    expect(await screen.findByText("请输入 PUBLISH LIVE")).toBeInTheDocument();
+    const requestedUrls = fetchMock.mock.calls.map(([input]) => String(input));
+    expect(requestedUrls.some((url) => url.includes("/publish/live"))).toBe(false);
+  });
 });
 
 function renderPage() {
@@ -153,15 +187,38 @@ function mockFetchSequence(validations: unknown) {
     if (url.includes("/validations")) {
       return jsonResponse(validations);
     }
+    if (url.endsWith("/backtests/task-1")) {
+      return jsonResponse(buildBacktestDetail());
+    }
     if (url.includes("/bots")) {
       return jsonResponse([
         { id: "bot-dry-1", name: "dry-a", mode: "trade_dry", state: "offline" },
+        { id: "bot-live-1", name: "live-a", mode: "trade_live", state: "offline" },
       ]);
     }
     throw new Error(`unexpected url: ${url}`);
   });
   globalThis.fetch = fetchMock as typeof fetch;
   return fetchMock;
+}
+
+function buildBacktestDetail() {
+  return {
+    task_id: "task-1",
+    task_type: "backtest",
+    status: "completed",
+    launch_manifest_id: "manifest-1",
+    data_snapshot_id: "data-1",
+    strategy_ref: "s3://strategy",
+    events: [
+      { event_seq: 1, phase: "queued", progress_pct: 10, message: "queued" },
+      { event_seq: 2, phase: "completed", progress_pct: 100, message: "done" },
+    ],
+    result: {
+      metrics: { total_trades: 8, profit_total_pct: 12.5 },
+      artifact_prefix: "s3://artifacts/task-1",
+    },
+  };
 }
 
 function jsonResponse(data: unknown) {
