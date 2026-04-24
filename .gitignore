@@ -5,6 +5,8 @@ hub/web/dist/
 hub/.env
 hub/tmp/
 .pnpm-store/
+.superpowers/
+.worktrees/
 /user_data/logs/
 /user_data/*.sqlite
 /user_data/*.sqlite-shm
