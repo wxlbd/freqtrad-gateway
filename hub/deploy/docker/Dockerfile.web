@@ -13,6 +13,11 @@ COPY hub/web/src ./src
 
 RUN pnpm build
 
-FROM nginx:1.27-alpine
-COPY hub/deploy/nginx/default.conf /etc/nginx/conf.d/default.conf
-COPY --from=build /src/hub/web/dist/ /usr/share/nginx/html
+FROM node:20-alpine
+WORKDIR /app
+
+COPY hub/deploy/node/web-server.mjs /app/web-server.mjs
+COPY --from=build /src/hub/web/dist/ /app/dist/
+
+EXPOSE 80
+CMD ["node", "/app/web-server.mjs"]
