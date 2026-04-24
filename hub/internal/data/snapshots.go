@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"sort"
+	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/datatypes"
@@ -19,10 +20,14 @@ type DataSnapshot struct {
 	ID                   uuid.UUID `json:"id"`
 	Exchange             string    `json:"exchange"`
 	TradingMode          string    `json:"trading_mode"`
+	CandleTypes          []string  `json:"candle_types"`
+	Timeframes           []string  `json:"timeframes"`
+	Timerange            string    `json:"timerange"`
 	DatadirRef           string    `json:"datadir_ref"`
 	PairlistSnapshotID   uuid.UUID `json:"pairlist_snapshot_id"`
 	StartupBufferCandles int       `json:"startup_buffer_candles"`
 	Status               string    `json:"status"`
+	CreatedAt            time.Time `json:"created_at"`
 }
 
 type CreateSnapshotInput struct {
@@ -47,6 +52,7 @@ type dataSnapshotModel struct {
 	DatadirRef           string         `gorm:"column:datadir_ref"`
 	StartupBufferCandles int            `gorm:"column:startup_buffer_candles"`
 	Status               string         `gorm:"column:status"`
+	CreatedAt            time.Time      `gorm:"column:created_at"`
 }
 
 func (dataSnapshotModel) TableName() string { return "data_snapshots" }
@@ -55,8 +61,14 @@ func (s *Service) CreateSnapshot(ctx context.Context, in CreateSnapshotInput) (*
 	if in.PairlistSnapshotID == uuid.Nil {
 		return nil, &httpx.APIError{Status: 400, Code: "VALIDATION_ERROR", Message: "pairlist_snapshot_id is required", Details: map[string]any{"field": "pairlist_snapshot_id"}}
 	}
-	candleTypes, _ := json.Marshal(in.CandleTypes)
-	timeframes, _ := json.Marshal(in.Timeframes)
+	candleTypes, err := json.Marshal(in.CandleTypes)
+	if err != nil {
+		return nil, err
+	}
+	timeframes, err := json.Marshal(in.Timeframes)
+	if err != nil {
+		return nil, err
+	}
 	model := dataSnapshotModel{
 		ID:                   uuid.Must(uuid.NewRandom()),
 		Exchange:             in.Exchange,
@@ -72,7 +84,7 @@ func (s *Service) CreateSnapshot(ctx context.Context, in CreateSnapshotInput) (*
 	if err := s.db.WithContext(ctx).Create(&model).Error; err != nil {
 		return nil, err
 	}
-	return mapDataSnapshot(model), nil
+	return mapDataSnapshot(model)
 }
 
 func (s *Service) UpdateSnapshotStatus(ctx context.Context, id uuid.UUID, next string) error {
@@ -101,7 +113,11 @@ func (s *Service) ListSnapshots(ctx context.Context, status string) ([]*DataSnap
 	}
 	items := make([]*DataSnapshot, 0, len(models))
 	for _, model := range models {
-		items = append(items, mapDataSnapshot(model))
+		item, err := mapDataSnapshot(model)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, item)
 	}
 	return items, nil
 }
@@ -114,7 +130,7 @@ func (s *Service) GetSnapshot(ctx context.Context, id uuid.UUID) (*DataSnapshot,
 		}
 		return nil, err
 	}
-	return mapDataSnapshot(model), nil
+	return mapDataSnapshot(model)
 }
 
 func (s *Service) GetPairlistSnapshot(ctx context.Context, id uuid.UUID) (*Snapshot, []string, error) {
@@ -135,7 +151,7 @@ func (s *Service) GetPairlistSnapshot(ctx context.Context, id uuid.UUID) (*Snaps
 		return nil, nil, err
 	}
 	sort.Strings(pairs)
-	return &Snapshot{ID: model.ID, SourceType: model.SourceType, SHA256: model.SHA256, Ref: model.PairlistRef, PairCount: model.PairCount}, pairs, nil
+	return mapSnapshot(model), pairs, nil
 }
 
 func isLegalTransition(current, next string) bool {
@@ -149,14 +165,26 @@ func isLegalTransition(current, next string) bool {
 	}
 }
 
-func mapDataSnapshot(model dataSnapshotModel) *DataSnapshot {
+func mapDataSnapshot(model dataSnapshotModel) (*DataSnapshot, error) {
+	var candleTypes []string
+	var timeframes []string
+	if err := json.Unmarshal(model.CandleTypes, &candleTypes); err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(model.Timeframes, &timeframes); err != nil {
+		return nil, err
+	}
 	return &DataSnapshot{
 		ID:                   model.ID,
 		Exchange:             model.Exchange,
 		TradingMode:          model.TradingMode,
+		CandleTypes:          candleTypes,
+		Timeframes:           timeframes,
+		Timerange:            model.Timerange,
 		DatadirRef:           model.DatadirRef,
 		PairlistSnapshotID:   model.PairlistSnapshotID,
 		StartupBufferCandles: model.StartupBufferCandles,
 		Status:               model.Status,
-	}
+		CreatedAt:            model.CreatedAt,
+	}, nil
 }

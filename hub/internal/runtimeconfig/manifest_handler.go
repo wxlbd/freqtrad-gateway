@@ -33,9 +33,13 @@ func (h *ManifestHandler) Get(c *gin.Context) {
 		return
 	}
 	httpx.WriteJSON(c, http.StatusOK, gin.H{"data": gin.H{
-		"id":                   manifest.ID,
-		"config_snapshot_id":   manifest.ConfigRef,
-		"data_snapshot_id":     manifest.DataSnapshotID,
-		"pairlist_snapshot_id": manifest.PairlistSnapshotID,
+		"id":                       manifest.ID,
+		"strategy_revision_id":     manifest.StrategyRevisionID,
+		"config_ref":               manifest.ConfigRef,
+		"data_snapshot_id":         manifest.DataSnapshotID,
+		"pairlist_snapshot_id":     manifest.PairlistSnapshotID,
+		"image_digest":             manifest.ImageDigest,
+		"target_freqtrade_version": manifest.TargetFreqtradeVersion,
+		"created_at":               manifest.CreatedAt,
 	}})
 }

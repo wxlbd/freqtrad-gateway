@@ -42,6 +42,11 @@ func TestDataSnapshotHandler_CreateReturns201(t *testing.T) {
 	if got := data["status"]; got != "pending" {
 		t.Fatalf("data.status = %v, want pending", got)
 	}
+	for _, field := range []string{"exchange", "trading_mode", "timeframes", "candle_types", "timerange", "startup_buffer_candles", "datadir_ref", "created_at"} {
+		if _, ok := data[field]; !ok {
+			t.Fatalf("data.%s missing in response: %v", field, data)
+		}
+	}
 }
 
 func TestDataSnapshotHandler_ListFilterByStatus(t *testing.T) {
@@ -60,10 +65,18 @@ func TestDataSnapshotHandler_ListFilterByStatus(t *testing.T) {
 	readyB := mustCreateSnapshot(t, service, pairlistID)
 	pending := mustCreateSnapshot(t, service, pairlistID)
 	_ = pending
-	if err := service.UpdateSnapshotStatus(context.Background(), readyA.ID, "preparing"); err != nil { t.Fatalf("UpdateStatus() error = %v", err) }
-	if err := service.UpdateSnapshotStatus(context.Background(), readyA.ID, "ready"); err != nil { t.Fatalf("UpdateStatus() error = %v", err) }
-	if err := service.UpdateSnapshotStatus(context.Background(), readyB.ID, "preparing"); err != nil { t.Fatalf("UpdateStatus() error = %v", err) }
-	if err := service.UpdateSnapshotStatus(context.Background(), readyB.ID, "ready"); err != nil { t.Fatalf("UpdateStatus() error = %v", err) }
+	if err := service.UpdateSnapshotStatus(context.Background(), readyA.ID, "preparing"); err != nil {
+		t.Fatalf("UpdateStatus() error = %v", err)
+	}
+	if err := service.UpdateSnapshotStatus(context.Background(), readyA.ID, "ready"); err != nil {
+		t.Fatalf("UpdateStatus() error = %v", err)
+	}
+	if err := service.UpdateSnapshotStatus(context.Background(), readyB.ID, "preparing"); err != nil {
+		t.Fatalf("UpdateStatus() error = %v", err)
+	}
+	if err := service.UpdateSnapshotStatus(context.Background(), readyB.ID, "ready"); err != nil {
+		t.Fatalf("UpdateStatus() error = %v", err)
+	}
 
 	recorder := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/api/hub/v1/data-snapshots?status=ready", nil)

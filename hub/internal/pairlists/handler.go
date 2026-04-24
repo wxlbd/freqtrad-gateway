@@ -34,9 +34,11 @@ func (h *Handler) Get(c *gin.Context) {
 		return
 	}
 	httpx.WriteJSON(c, http.StatusOK, gin.H{"data": gin.H{
-		"id":          snapshot.ID,
-		"source_type": snapshot.SourceType,
-		"pair_count":  snapshot.PairCount,
-		"pairs":       pairs,
+		"id":           snapshot.ID,
+		"source_type":  snapshot.SourceType,
+		"pair_count":   snapshot.PairCount,
+		"pairlist_ref": snapshot.Ref,
+		"created_at":   snapshot.CreatedAt,
+		"pairs":        pairs,
 	}})
 }

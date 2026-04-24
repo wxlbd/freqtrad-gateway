@@ -32,6 +32,7 @@ type Manifest struct {
 	EnvOverridesRef        string
 	ImageDigest            string
 	TargetFreqtradeVersion string
+	CreatedAt              time.Time
 }
 
 type snapshotModel struct {
@@ -54,6 +55,7 @@ type manifestModel struct {
 	EnvOverridesRef        string         `gorm:"column:env_overrides_ref"`
 	ImageDigest            string         `gorm:"column:image_digest"`
 	TargetFreqtradeVersion string         `gorm:"column:target_freqtrade_version"`
+	CreatedAt              time.Time      `gorm:"column:created_at"`
 }
 
 func (manifestModel) TableName() string { return "launch_manifests" }
@@ -107,6 +109,7 @@ func (s *Service) CreateManifest(ctx context.Context, manifest Manifest) (*Manif
 	if err := s.db.WithContext(ctx).Create(&model).Error; err != nil {
 		return nil, err
 	}
+	manifest.CreatedAt = model.CreatedAt
 	return &manifest, nil
 }
 
@@ -133,5 +136,6 @@ func (s *Service) GetManifest(ctx context.Context, id uuid.UUID) (*Manifest, err
 		EnvOverridesRef:        model.EnvOverridesRef,
 		ImageDigest:            model.ImageDigest,
 		TargetFreqtradeVersion: model.TargetFreqtradeVersion,
+		CreatedAt:              model.CreatedAt,
 	}, nil
 }

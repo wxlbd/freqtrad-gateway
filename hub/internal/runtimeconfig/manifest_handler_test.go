@@ -39,8 +39,13 @@ func TestManifestHandler_GetById(t *testing.T) {
 	}
 	body := parseManifestBody(t, recorder.Body.Bytes())
 	data := body["data"].(map[string]any)
-	if got := data["config_snapshot_id"]; got == nil || got == "" {
-		t.Fatalf("data.config_snapshot_id = %v, want non-empty", got)
+	for _, field := range []string{"strategy_revision_id", "config_ref", "data_snapshot_id", "pairlist_snapshot_id", "image_digest", "target_freqtrade_version", "created_at"} {
+		if _, ok := data[field]; !ok {
+			t.Fatalf("data.%s missing in response: %v", field, data)
+		}
+	}
+	if got := data["config_ref"]; got != "configs/demo.json" {
+		t.Fatalf("data.config_ref = %v, want configs/demo.json", got)
 	}
 }
 

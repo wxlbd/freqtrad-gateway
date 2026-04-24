@@ -18,9 +18,9 @@ import (
 	"gorm.io/gorm"
 
 	data "github.com/freqtrade/hub/internal/data"
+	"github.com/freqtrade/hub/internal/platform/httpx"
 	"github.com/freqtrade/hub/internal/platform/objectstore"
 	"github.com/freqtrade/hub/internal/platform/postgres"
-	"github.com/freqtrade/hub/internal/platform/httpx"
 )
 
 func TestPairlistHandler_GetById(t *testing.T) {
@@ -46,9 +46,15 @@ func TestPairlistHandler_GetById(t *testing.T) {
 		t.Fatalf("status = %d, want %d", got, http.StatusOK)
 	}
 	body := parsePairlistBody(t, recorder.Body.Bytes())
-	pairs := body["data"].(map[string]any)["pairs"].([]any)
+	data := body["data"].(map[string]any)
+	pairs := data["pairs"].([]any)
 	if len(pairs) == 0 {
 		t.Fatal("pairs is empty")
+	}
+	for _, field := range []string{"source_type", "pair_count", "pairlist_ref", "created_at"} {
+		if _, ok := data[field]; !ok {
+			t.Fatalf("data.%s missing in response: %v", field, data)
+		}
 	}
 }
 
@@ -68,8 +74,8 @@ func newPairlistHandlerDeps(t *testing.T) (*gorm.DB, objectstore.Client) {
 		ContainerRequest: testcontainers.ContainerRequest{
 			Image:        "postgres:16-alpine",
 			ExposedPorts: []string{"5432/tcp"},
-			Env: map[string]string{"POSTGRES_DB": "hub", "POSTGRES_USER": "hub", "POSTGRES_PASSWORD": "hubpass"},
-			WaitingFor: wait.ForListeningPort("5432/tcp").WithStartupTimeout(2 * time.Minute),
+			Env:          map[string]string{"POSTGRES_DB": "hub", "POSTGRES_USER": "hub", "POSTGRES_PASSWORD": "hubpass"},
+			WaitingFor:   wait.ForListeningPort("5432/tcp").WithStartupTimeout(2 * time.Minute),
 		},
 		Started: true,
 	})
@@ -94,9 +100,9 @@ func newPairlistHandlerDeps(t *testing.T) (*gorm.DB, objectstore.Client) {
 		ContainerRequest: testcontainers.ContainerRequest{
 			Image:        "minio/minio:RELEASE.2024-06-28T09-06-49Z",
 			ExposedPorts: []string{"9000/tcp"},
-			Env: map[string]string{"MINIO_ROOT_USER": "hubadmin", "MINIO_ROOT_PASSWORD": "hubadminpw"},
-			Cmd: []string{"server", "/data"},
-			WaitingFor: wait.ForListeningPort("9000/tcp").WithStartupTimeout(2 * time.Minute),
+			Env:          map[string]string{"MINIO_ROOT_USER": "hubadmin", "MINIO_ROOT_PASSWORD": "hubadminpw"},
+			Cmd:          []string{"server", "/data"},
+			WaitingFor:   wait.ForListeningPort("9000/tcp").WithStartupTimeout(2 * time.Minute),
 		},
 		Started: true,
 	})
