@@ -16,6 +16,14 @@ export function createMatchMedia() {
 export function stubBrowserLayout(vi: VitestUtils) {
   vi.stubGlobal("matchMedia", createMatchMedia());
   vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  vi.stubGlobal(
     "getComputedStyle",
     () =>
       ({

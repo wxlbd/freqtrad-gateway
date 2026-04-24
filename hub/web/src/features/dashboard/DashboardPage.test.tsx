@@ -6,6 +6,7 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createQueryClient } from "../../app/query-client";
+import { stubBrowserLayout } from "../../test/matchMedia";
 import { DashboardPage } from "./DashboardPage";
 
 function LocationProbe() {
@@ -18,6 +19,7 @@ describe("DashboardPage", () => {
 
   beforeEach(() => {
     vi.restoreAllMocks();
+    stubBrowserLayout(vi);
   });
 
   afterEach(() => {
@@ -65,6 +67,45 @@ describe("DashboardPage", () => {
         "12.5%",
       );
     });
+  });
+
+  it("DashboardPage_RendersAntDesignWorkbench", async () => {
+    globalThis.fetch = vi.fn(async (input) => {
+      const url = String(input);
+
+      if (url.endsWith("/aggregate/open-trades")) {
+        return new Response(JSON.stringify({ data: { total: 3 } }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+
+      if (url.endsWith("/aggregate/profit")) {
+        return new Response(JSON.stringify({ data: { profit_pct: 4.2 } }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+
+      return new Response(
+        JSON.stringify({
+          data: [{ id: "bot-1", name: "dryrun-a", mode: "trade_dry", state: "online" }],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }) as typeof fetch;
+
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <MemoryRouter>
+          <DashboardPage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByTestId("dashboard-page")).toBeInTheDocument();
+    expect(screen.getByRole("table", { name: "Bot 状态" })).toBeInTheDocument();
+    expect(screen.getByText("状态巡检")).toBeInTheDocument();
   });
 
   it("DashboardPage_RendersBotRows", async () => {

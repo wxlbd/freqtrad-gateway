@@ -4,6 +4,7 @@ import { BotDetailPage } from "../features/bots/BotDetailPage";
 import { BotChartsPage } from "../features/bots/BotChartsPage";
 import { BotOverviewPage } from "../features/bots/BotOverviewPage";
 import { BotTradesPage } from "../features/bots/BotTradesPage";
+import { BotsRegistryPage } from "../features/bots/BotsRegistryPage";
 import { BacktestsPage } from "../features/backtests/BacktestsPage";
 import { BacktestDetailPage } from "../features/backtests/BacktestDetailPage";
 import { DeploymentsPage } from "../features/deployments/DeploymentsPage";
@@ -66,7 +67,7 @@ export function createAppRoutes(isAuthenticated?: () => boolean) {
         },
         {
           path: "bots",
-          element: <HomePage />,
+          element: <BotsRegistryPage />,
         },
         {
           path: "bots/:id",
