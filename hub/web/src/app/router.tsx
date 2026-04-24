@@ -10,8 +10,12 @@ import { BacktestDetailPage } from "../features/backtests/BacktestDetailPage";
 import { DeploymentsPage } from "../features/deployments/DeploymentsPage";
 import { DeploymentDetailPage } from "../features/deployments/DeploymentDetailPage";
 import { DashboardPage } from "../features/dashboard/DashboardPage";
+import { DataCenterPage } from "../features/data/DataCenterPage";
+import { DataSnapshotDetailPage } from "../features/data/DataSnapshotDetailPage";
 import { FreqAIPage } from "../features/freqai/FreqAIPage";
+import { LaunchManifestDetailPage } from "../features/data/LaunchManifestDetailPage";
 import { LoginPage } from "../features/auth/LoginPage";
+import { PairlistDetailPage } from "../features/data/PairlistDetailPage";
 import { RuntimeConfigPage } from "../features/runtime-config/RuntimeConfigPage";
 import { SettingsPage } from "../features/settings/SettingsPage";
 import { useAuth } from "../features/auth/authStore";
@@ -21,14 +25,6 @@ function HomePage() {
   return (
     <div data-testid="protected-outlet">
       <DashboardPage />
-    </div>
-  );
-}
-
-function RoutePlaceholder({ title }: { title: string }) {
-  return (
-    <div data-testid="route-placeholder">
-      <h1>{title}</h1>
     </div>
   );
 }
@@ -105,19 +101,19 @@ export function createAppRoutes(isAuthenticated?: () => boolean) {
         },
         {
           path: "data",
-          element: <RoutePlaceholder title="数据中心" />,
+          element: <DataCenterPage />,
         },
         {
           path: "data/snapshots/:id",
-          element: <RoutePlaceholder title="数据快照" />,
+          element: <DataSnapshotDetailPage />,
         },
         {
           path: "data/pairlists/:id",
-          element: <RoutePlaceholder title="交易对列表" />,
+          element: <PairlistDetailPage />,
         },
         {
           path: "data/launch-manifests/:id",
-          element: <RoutePlaceholder title="启动清单" />,
+          element: <LaunchManifestDetailPage />,
         },
         {
           path: "backtests",

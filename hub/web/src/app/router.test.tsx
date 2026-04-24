@@ -191,4 +191,33 @@ describe("router", () => {
 
     expect(await screen.findByTestId("settings-page")).toBeInTheDocument();
   });
+
+  it("router.tsx_DataRouteExists", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        new Response(JSON.stringify({ data: [] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      ),
+    );
+    useAuth.setState({
+      accessToken: "a1",
+      refreshToken: "r1",
+      user: {
+        id: "u1",
+        username: "alice",
+        role: "admin",
+      },
+    });
+
+    const router = createMemoryRouter(createAppRoutes(), {
+      initialEntries: ["/data"],
+    });
+
+    render(<RouterProvider router={router} />);
+
+    expect(await screen.findByTestId("data-center-page")).toBeInTheDocument();
+  });
 });
