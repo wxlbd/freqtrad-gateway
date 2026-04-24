@@ -80,7 +80,7 @@ func (h *WSHub) Serve(ctx context.Context, conn *websocket.Conn) error {
 			}
 		}
 		if lastStreamIDs[botID] == "" {
-			lastStreamIDs[botID] = "$"
+			lastStreamIDs[botID] = "0"
 		}
 	}
 
