@@ -1,4 +1,5 @@
 import type { ErrorEnvelope, SuccessEnvelope } from "./types";
+import { newIdempotencyKey } from "../../shared/idempotency/idempotency";
 
 export class ApiError extends Error {
   constructor(
@@ -41,6 +42,16 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
   }
 }
 
+export async function apiWrite<T>(path: string, init: RequestInit): Promise<T> {
+  const headers = new Headers(init.headers);
+
+  if (!headers.has("Idempotency-Key")) {
+    headers.set("Idempotency-Key", newIdempotencyKey(path));
+  }
+
+  return apiRequest<T>(path, { ...init, headers });
+}
+
 async function requestWithRetry<T>(path: string, init: RequestInit, hasRetried = false): Promise<T> {
   const response = await fetch(`/api/hub/v1${path}`, {
     ...init,
@@ -59,6 +70,10 @@ async function requestWithRetry<T>(path: string, init: RequestInit, hasRetried =
 
   if (!response.ok) {
     throw await parseError(response);
+  }
+
+  if (response.status === 204) {
+    return undefined as T;
   }
 
   const body = (await response.json()) as SuccessEnvelope<T>;

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ApiError,
   apiRequest,
+  apiWrite,
   configureApiClient,
 } from "./client";
 
@@ -99,5 +100,31 @@ describe("api client", () => {
     } catch (error) {
       expect(error).toBeInstanceOf(ApiError);
     }
+  });
+
+  it("client.ts_ApiWriteAddsIdempotencyKey", async () => {
+    vi.stubGlobal("crypto", { randomUUID: () => "idem-1" });
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ data: { ok: true } }), { status: 200 }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await apiWrite<{ ok: boolean }>("/bots/bot-1/actions/start", {
+      method: "POST",
+    });
+
+    const headers = fetchMock.mock.calls[0]?.[1]?.headers as Headers;
+    expect(headers.get("Idempotency-Key")).toBe("idem-1");
+  });
+
+  it("client.ts_Empty204ReturnsUndefined", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(new Response(null, { status: 204 })),
+    );
+
+    await expect(
+      apiWrite<void>("/bots/bot-1/actions/start", { method: "POST" }),
+    ).resolves.toBeUndefined();
   });
 });
