@@ -174,7 +174,7 @@ func run(ctx context.Context) error {
 	runtimeHandler := runtimeconfig.NewHandler(runtimeconfig.NewRuntimeService(db, store, runtimeShowConfigFetcher, runtimeReloader))
 	manifestHandler := runtimeconfig.NewManifestHandler(runtimeconfig.NewSnapshotService(db, store))
 	backtestHandler := backtests.NewHandler(backtestRepo, publishabilityService)
-	validationsHandler := backtests.NewValidationsHandler(backtestRepo)
+	validationsHandler := backtests.NewValidationsHandler(backtestRepo, publishabilityService)
 	workerHandler := backtests.NewWorkerHandler(backtestRepo)
 	freqaiHandler := freqai.NewHandler(freqai.NewService(func(ctx context.Context, botID uuid.UUID) (map[string]any, error) {
 		bot, err := botService.Get(ctx, botID)
@@ -244,6 +244,9 @@ func run(ctx context.Context) error {
 	backtestWriteGroup.Use(rbac.RequireRole(rbac.RoleOperator))
 	backtestWriteGroup.POST("", backtestHandler.Create)
 	backtestWriteGroup.POST("/:id/validations/:gate", validationsHandler.Enqueue)
+	backtestAdminGroup := apiGroup.Group("/backtests")
+	backtestAdminGroup.Use(rbac.RequireRole(rbac.RoleAdmin))
+	backtestAdminGroup.POST("/:id/validations/:gate/override", validationsHandler.Override)
 	deploymentQueryHandler.RegisterRoutes(apiGroup)
 	freqaiHandler.RegisterRoutes(apiGroup)
 	dryRunPublishGroup := apiGroup.Group("/backtests")

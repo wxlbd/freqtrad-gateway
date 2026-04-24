@@ -3,6 +3,7 @@
 package backtests
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -152,6 +153,32 @@ func TestPublishability_Handler_ReturnsPublishabilityAndGates(t *testing.T) {
 	}
 }
 
+func TestValidationsHandlerOverride_EmptyReason_Returns400(t *testing.T) {
+	t.Parallel()
+
+	repo := newPublishabilityRepo()
+	taskID, gateID := seedFailedGate(repo)
+	handler := NewValidationsHandler(repo)
+	router := gin.New()
+	router.Use(httpx.RequestIDMiddleware())
+	router.POST("/api/hub/v1/backtests/:id/validations/:gate/override", func(c *gin.Context) {
+		c.Set("role", "admin")
+		c.Set("actor_id", uuid.Must(uuid.NewRandom()).String())
+		handler.Override(c)
+	})
+
+	recorder := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/hub/v1/backtests/"+taskID.String()+"/validations/"+gateID.String()+"/override", bytes.NewBufferString(`{"reason":""}`))
+	router.ServeHTTP(recorder, req)
+
+	if got := recorder.Code; got != http.StatusBadRequest {
+		t.Fatalf("status = %d, want %d", got, http.StatusBadRequest)
+	}
+	if !bytes.Contains(recorder.Body.Bytes(), []byte("VALIDATION_ERROR")) {
+		t.Fatalf("body = %s", recorder.Body.String())
+	}
+}
+
 type fakePublishabilityRepo struct {
 	tasks          map[uuid.UUID]*Task
 	dataStatus     map[uuid.UUID]string
@@ -186,6 +213,12 @@ func seedPublishabilityTask(repo *fakePublishabilityRepo, taskStatus, dataStatus
 	}
 	repo.gatesByTask[taskID] = gates
 	return taskID
+}
+
+func seedFailedGate(repo *fakePublishabilityRepo) (uuid.UUID, uuid.UUID) {
+	gateID := uuid.Must(uuid.NewRandom())
+	taskID := seedPublishabilityTask(repo, "completed", "ready", "static", "publishable", []QualityGate{{ID: gateID, GateType: "lookahead", Status: "failed"}})
+	return taskID, gateID
 }
 
 func (f *fakePublishabilityRepo) GetTask(id uuid.UUID) *Task { return f.tasks[id] }

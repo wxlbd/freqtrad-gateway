@@ -15,7 +15,7 @@ type BacktestHandlerRepository interface {
 	CreateTask(idempotencyKey string, launchManifestID, dataSnapshotID uuid.UUID, strategyRef string) (*Task, error)
 	DataSnapshotStatus(id uuid.UUID) string
 	ListTasks(status string) []*Task
-	GetTaskDetail(id uuid.UUID) (*Task, *BacktestResult)
+	GetTaskDetail(id uuid.UUID) (*Task, *BacktestResult, []TaskEvent, error)
 }
 
 type Handler struct {
@@ -107,14 +107,32 @@ func (h *Handler) Get(c *gin.Context) {
 		httpx.WriteError(c, &httpx.APIError{Status: http.StatusBadRequest, Code: "VALIDATION_ERROR", Message: "invalid task id"})
 		return
 	}
-	task, result := h.repo.GetTaskDetail(id)
+	task, result, events, err := h.repo.GetTaskDetail(id)
+	if err != nil {
+		httpx.WriteError(c, err)
+		return
+	}
 	if task == nil {
 		httpx.WriteError(c, &httpx.APIError{Status: http.StatusNotFound, Code: "NOT_FOUND", Message: "backtest task not found"})
 		return
 	}
 	var resultBody any = nil
 	if result != nil {
-		resultBody = gin.H{"metrics": result.Metrics}
+		resultBody = gin.H{"metrics": result.Metrics, "artifact_prefix": result.AnalysisPrefix}
 	}
-	httpx.WriteJSON(c, http.StatusOK, gin.H{"data": gin.H{"task_id": task.ID, "task_type": task.Type, "status": task.Status, "result": resultBody}})
+	var payload BacktestPayload
+	_ = json.Unmarshal(task.Payload, &payload)
+	if events == nil {
+		events = []TaskEvent{}
+	}
+	httpx.WriteJSON(c, http.StatusOK, gin.H{"data": gin.H{
+		"task_id":            task.ID,
+		"task_type":          task.Type,
+		"status":             task.Status,
+		"launch_manifest_id": payload.LaunchManifestID,
+		"data_snapshot_id":   payload.DataSnapshotID,
+		"strategy_ref":       payload.StrategyRef,
+		"events":             events,
+		"result":             resultBody,
+	}})
 }

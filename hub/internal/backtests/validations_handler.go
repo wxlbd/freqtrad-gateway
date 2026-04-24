@@ -1,6 +1,7 @@
 package backtests
 
 import (
+	"fmt"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -14,13 +15,18 @@ type ValidationsHandler struct {
 	service *PublishabilityService
 }
 
-func NewValidationsHandler(queue ValidationQueue) *ValidationsHandler {
-	return &ValidationsHandler{queue: queue, service: NewPublishabilityService(queue, nil)}
+func NewValidationsHandler(queue ValidationQueue, service ...*PublishabilityService) *ValidationsHandler {
+	publishability := NewPublishabilityService(queue, nil)
+	if len(service) > 0 && service[0] != nil {
+		publishability = service[0]
+	}
+	return &ValidationsHandler{queue: queue, service: publishability}
 }
 
 func (h *ValidationsHandler) RegisterRoutes(group *gin.RouterGroup) {
 	group.GET("/:id/validations", h.Get)
 	group.POST("/:id/validations/:gate", h.Enqueue)
+	group.POST("/:id/validations/:gate/override", h.Override)
 }
 
 func (h *ValidationsHandler) Enqueue(c *gin.Context) {
@@ -61,4 +67,41 @@ func (h *ValidationsHandler) Get(c *gin.Context) {
 	}
 	_, _, _, _, gates, _ := h.queue.Evaluate(taskID)
 	httpx.WriteJSON(c, http.StatusOK, gin.H{"data": gin.H{"publishability": publishability, "gates": gates}})
+}
+
+func (h *ValidationsHandler) Override(c *gin.Context) {
+	roleValue, _ := c.Get("role")
+	if fmt.Sprint(roleValue) != "admin" {
+		httpx.WriteError(c, &httpx.APIError{Status: http.StatusForbidden, Code: "FORBIDDEN", Message: "admin required"})
+		return
+	}
+	gateID, err := uuid.Parse(c.Param("gate"))
+	if err != nil {
+		httpx.WriteError(c, &httpx.APIError{Status: http.StatusBadRequest, Code: "VALIDATION_ERROR", Message: "invalid gate id"})
+		return
+	}
+	var req struct {
+		Reason string `json:"reason"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		httpx.WriteError(c, &httpx.APIError{Status: http.StatusBadRequest, Code: "VALIDATION_ERROR", Message: "invalid request body"})
+		return
+	}
+	actorID := uuid.Nil
+	if rawActor, ok := c.Get("actor_id"); ok {
+		if actorStr, ok := rawActor.(string); ok {
+			if parsed, parseErr := uuid.Parse(actorStr); parseErr == nil {
+				actorID = parsed
+			}
+		}
+	}
+	if actorID == uuid.Nil {
+		httpx.WriteError(c, &httpx.APIError{Status: http.StatusForbidden, Code: "FORBIDDEN", Message: "actor required"})
+		return
+	}
+	if err := h.service.GrantManualOverride(c.Request.Context(), gateID, actorID, req.Reason); err != nil {
+		httpx.WriteError(c, err)
+		return
+	}
+	httpx.WriteJSON(c, http.StatusOK, gin.H{"data": gin.H{"status": "override_granted"}})
 }

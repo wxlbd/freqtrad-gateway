@@ -44,6 +44,14 @@ type qualityGateModel struct {
 
 func (qualityGateModel) TableName() string { return "quality_gates" }
 
+type TaskEvent struct {
+	EventSeq    int64          `json:"event_seq"`
+	Phase       string         `json:"phase"`
+	ProgressPct *int           `json:"progress_pct,omitempty"`
+	Message     string         `json:"message,omitempty"`
+	Metrics     map[string]any `json:"metrics,omitempty"`
+}
+
 type Repository struct {
 	db *gorm.DB
 }
@@ -122,27 +130,66 @@ func (r *Repository) ListTasks(status string) []*Task {
 	return items
 }
 
-func (r *Repository) GetTaskDetail(id uuid.UUID) (*Task, *BacktestResult) {
+func (r *Repository) GetTaskDetail(id uuid.UUID) (*Task, *BacktestResult, []TaskEvent, error) {
 	task := r.GetTask(id)
 	if task == nil {
-		return nil, nil
+		return nil, nil, nil, nil
 	}
 
 	var model backtestResultModel
+	var result *BacktestResult
 	if err := r.db.Take(&model, "task_id = ?", id).Error; err != nil {
-		return task, nil
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil, nil, err
+		}
+	} else {
+		var metrics map[string]any
+		_ = json.Unmarshal(model.Metrics, &metrics)
+		result = &BacktestResult{
+			ID:             model.ID,
+			TaskID:         model.TaskID,
+			ReportZipRef:   model.ReportZipRef,
+			ReportMetaRef:  model.ReportMetaRef,
+			SignalsRef:     model.SignalsRef,
+			AnalysisPrefix: model.AnalysisPrefix,
+			Metrics:        metrics,
+		}
 	}
-	var metrics map[string]any
-	_ = json.Unmarshal(model.Metrics, &metrics)
-	return task, &BacktestResult{
-		ID:             model.ID,
-		TaskID:         model.TaskID,
-		ReportZipRef:   model.ReportZipRef,
-		ReportMetaRef:  model.ReportMetaRef,
-		SignalsRef:     model.SignalsRef,
-		AnalysisPrefix: model.AnalysisPrefix,
-		Metrics:        metrics,
+	events, err := r.listTaskEvents(id)
+	if err != nil {
+		return nil, nil, nil, err
 	}
+	return task, result, events, nil
+}
+
+func (r *Repository) listTaskEvents(id uuid.UUID) ([]TaskEvent, error) {
+	var rows []struct {
+		EventSeq    int64          `gorm:"column:event_seq"`
+		Phase       string         `gorm:"column:phase"`
+		ProgressPct *int           `gorm:"column:progress_pct"`
+		Message     string         `gorm:"column:message"`
+		Metrics     datatypes.JSON `gorm:"column:metrics"`
+	}
+	if err := r.db.Table("worker_events").
+		Select("event_seq, phase, progress_pct, message, metrics").
+		Where("task_id = ?", id).
+		Order("event_seq ASC").
+		Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	events := make([]TaskEvent, 0, len(rows))
+	for _, row := range rows {
+		var metrics map[string]any
+		_ = json.Unmarshal(row.Metrics, &metrics)
+		events = append(events, TaskEvent{
+			EventSeq:    row.EventSeq,
+			Phase:       row.Phase,
+			ProgressPct: row.ProgressPct,
+			Message:     row.Message,
+			Metrics:     metrics,
+		})
+	}
+	return events, nil
 }
 
 func (r *Repository) GetTask(id uuid.UUID) *Task {
@@ -217,9 +264,16 @@ func (r *Repository) Evaluate(taskID uuid.UUID) (taskStatus, dataStatus, pairlis
 }
 
 func (r *Repository) OverrideGate(gateID uuid.UUID, approver uuid.UUID, reason string) error {
-	return r.db.Model(&qualityGateModel{}).
+	result := r.db.Model(&qualityGateModel{}).
 		Where("id = ?", gateID).
-		Updates(map[string]any{"override_by": approver, "override_reason": reason}).Error
+		Updates(map[string]any{"override_by": approver, "override_reason": reason})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return &httpx.APIError{Status: 404, Code: "NOT_FOUND", Message: "quality gate not found"}
+	}
+	return nil
 }
 
 func (r *Repository) Enqueue(ctx context.Context, typ string, payload []byte) (*Task, error) {
