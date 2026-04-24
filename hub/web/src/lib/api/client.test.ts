@@ -92,6 +92,25 @@ describe("api client", () => {
     expect(secondAttemptAuthorization).toBe("Bearer fresh-token");
   });
 
+  it("client.ts_SkipAuthRefreshPreventsRecursiveRefresh", async () => {
+    const refreshTokens = vi.fn().mockResolvedValue(true);
+    configureApiClient({ refreshTokens });
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ error: { code: "UNAUTHENTICATED" } }), {
+        status: 401,
+        headers: { "Content-Type": "application/json" },
+      }),
+    ) as typeof fetch;
+
+    await expect(
+      apiRequest("/auth/refresh", { method: "POST", skipAuthRefresh: true }),
+    ).rejects.toMatchObject({
+      status: 401,
+      code: "UNAUTHENTICATED",
+    });
+    expect(refreshTokens).not.toHaveBeenCalled();
+  });
+
   it("client.ts_UsesApiErrorInstance", async () => {
     globalThis.fetch = vi.fn().mockRejectedValue(new Error("offline")) as typeof fetch;
 

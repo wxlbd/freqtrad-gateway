@@ -69,6 +69,7 @@ export const useAuth = create<AuthState>()(
             "/auth/refresh",
             {
               method: "POST",
+              skipAuthRefresh: true,
               headers: {
                 "Content-Type": "application/json",
               },

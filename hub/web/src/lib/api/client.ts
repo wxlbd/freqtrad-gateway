@@ -18,6 +18,10 @@ type AuthHooks = {
   onUnauthorized?: () => void;
 };
 
+type ApiRequestInit = RequestInit & {
+  skipAuthRefresh?: boolean;
+};
+
 const apiConfig: Required<AuthHooks> = {
   getAccessToken: () => undefined,
   refreshTokens: async () => false,
@@ -30,7 +34,7 @@ export function configureApiClient(nextHooks: AuthHooks): void {
   apiConfig.onUnauthorized = nextHooks.onUnauthorized ?? (() => undefined);
 }
 
-export async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+export async function apiRequest<T>(path: string, init: ApiRequestInit = {}): Promise<T> {
   try {
     return await requestWithRetry<T>(path, init);
   } catch (error) {
@@ -52,13 +56,18 @@ export async function apiWrite<T>(path: string, init: RequestInit): Promise<T> {
   return apiRequest<T>(path, { ...init, headers });
 }
 
-async function requestWithRetry<T>(path: string, init: RequestInit, hasRetried = false): Promise<T> {
+async function requestWithRetry<T>(
+  path: string,
+  init: ApiRequestInit,
+  hasRetried = false,
+): Promise<T> {
+  const { skipAuthRefresh, ...requestInit } = init;
   const response = await fetch(`/api/hub/v1${path}`, {
-    ...init,
-    headers: buildHeaders(init.headers),
+    ...requestInit,
+    headers: buildHeaders(requestInit.headers),
   });
 
-  if (response.status === 401 && !hasRetried) {
+  if (response.status === 401 && !hasRetried && !skipAuthRefresh) {
     const refreshed = await apiConfig.refreshTokens();
 
     if (refreshed) {
