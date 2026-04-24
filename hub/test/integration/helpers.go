@@ -27,6 +27,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/freqtrade/hub/internal/platform/objectstore"
+	platformpostgres "github.com/freqtrade/hub/internal/platform/postgres"
 )
 
 const testJWTSecret = "0123456789abcdef0123456789abcdef"
@@ -53,6 +54,9 @@ func startStackDeps(t *testing.T) stackDeps {
 	postgresContainer, dbURL := startPostgres(t, ctx)
 	redisContainer, redisURL := startRedis(t, ctx)
 	minioContainer, s3Endpoint := startMinio(t, ctx)
+	if err := platformpostgres.Migrate(dbURL, platformpostgres.MigrationFS()); err != nil {
+		t.Fatalf("migrate test database error = %v", err)
+	}
 	db, err := gorm.Open(postgres.Open(dbURL), &gorm.Config{})
 	if err != nil {
 		t.Fatalf("open gorm db error = %v", err)
@@ -220,12 +224,19 @@ func registerBotWithURLs(t *testing.T, addr, name, baseURL, wsURL, mode string) 
 	body := strings.NewReader(fmt.Sprintf(`{"name":"%s","base_url":"%s","ws_base_url":"%s","mode":"%s","credentials":{"username":"u","password":"p","ws_token":"token"}}`, name, baseURL, wsURL, mode))
 	req, _ := http.NewRequest(http.MethodPost, "http://"+addr+"/api/hub/v1/bots", body)
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+makeGatewayJWTWithRole(t, "operator"))
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatalf("register bot error = %v", err)
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated {
+		rawBody, _ := io.ReadAll(resp.Body)
+		t.Fatalf("register bot status = %d, body = %s", resp.StatusCode, string(rawBody))
+	}
 	var payload map[string]any
-	_ = json.NewDecoder(resp.Body).Decode(&payload)
+	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+		t.Fatalf("decode register bot response error = %v", err)
+	}
 	return payload["data"].(map[string]any)["id"].(string)
 }
