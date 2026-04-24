@@ -13,6 +13,8 @@ describe("router", () => {
     sessionStorage.clear();
     useAuth.getState().logout();
     vi.restoreAllMocks();
+    vi.stubGlobal("AbortController", window.AbortController);
+    vi.stubGlobal("Request", window.Request);
   });
 
   it("router.tsx_ProtectedRouteRedirects", async () => {
@@ -90,6 +92,90 @@ describe("router", () => {
 
     await waitFor(() => {
       expect(screen.getByTestId("protected-outlet")).toBeInTheDocument();
+    });
+  });
+
+  it("router.tsx_BotRootShowsOverviewWorkspace", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input) => {
+        const url = String(input);
+
+        if (url.endsWith("/bots")) {
+          return new Response(
+            JSON.stringify({
+              data: [
+                {
+                  id: "bot-1",
+                  name: "compose-bot",
+                  mode: "trade_dry",
+                  state: "online",
+                  version: "2026.3",
+                },
+              ],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+
+        if (url.endsWith("/bots/bot-1/config")) {
+          return new Response(
+            JSON.stringify({
+              data: {
+                state: "running",
+                strategy: "ComposeSampleStrategy",
+                timeframe: "5m",
+              },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+
+        if (url.endsWith("/bots/bot-1/status")) {
+          return new Response(JSON.stringify({ data: [] }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+
+        if (url.endsWith("/bots/bot-1/profit")) {
+          return new Response(JSON.stringify({ data: { profit_all_percent: 0 } }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+
+        return new Response(JSON.stringify({ data: { locks: [] } }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }),
+    );
+
+    useAuth.setState({
+      accessToken: "a1",
+      refreshToken: "r1",
+      user: {
+        id: "u1",
+        username: "alice",
+        role: "admin",
+      },
+    });
+
+    const router = createMemoryRouter(createAppRoutes(), {
+      initialEntries: ["/bots/bot-1"],
+    });
+
+    render(
+      <AppShell>
+        <RouterProvider router={router} />
+      </AppShell>,
+    );
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/bots/bot-1");
+      expect(screen.getByTestId("bot-workspace-title")).toHaveTextContent("compose-bot");
+      expect(screen.getByTestId("bot-open-trades")).toHaveTextContent("0");
     });
   });
 });

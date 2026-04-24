@@ -1,11 +1,17 @@
 import "@testing-library/jest-dom/vitest";
 
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createQueryClient } from "../../app/query-client";
 import { DashboardPage } from "./DashboardPage";
+
+function LocationProbe() {
+  const location = useLocation();
+  return <div data-testid="current-path">{location.pathname}</div>;
+}
 
 describe("DashboardPage", () => {
   const originalFetch = globalThis.fetch;
@@ -45,7 +51,9 @@ describe("DashboardPage", () => {
 
     render(
       <QueryClientProvider client={createQueryClient()}>
-        <DashboardPage />
+        <MemoryRouter>
+          <DashboardPage />
+        </MemoryRouter>
       </QueryClientProvider>,
     );
 
@@ -86,12 +94,56 @@ describe("DashboardPage", () => {
 
     render(
       <QueryClientProvider client={createQueryClient()}>
-        <DashboardPage />
+        <MemoryRouter>
+          <DashboardPage />
+        </MemoryRouter>
       </QueryClientProvider>,
     );
 
     expect(await screen.findByTestId("bot-row-bot-1")).toBeInTheDocument();
     expect(await screen.findByTestId("bot-row-bot-2")).toBeInTheDocument();
+  });
+
+  it("DashboardPage_RowClickNavigatesToBotDetail", async () => {
+    globalThis.fetch = vi.fn(async (input) => {
+      const url = String(input);
+
+      if (url.endsWith("/bots")) {
+        return new Response(
+          JSON.stringify({
+            data: [
+              { id: "bot-1", name: "Bot 1", mode: "trade_dry", state: "online", version: "2026.3" },
+            ],
+          }),
+          {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          },
+        );
+      }
+
+      return new Response(JSON.stringify({ data: { total: 0 } }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }) as typeof fetch;
+
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <MemoryRouter initialEntries={["/"]}>
+          <Routes>
+            <Route path="/" element={<DashboardPage />} />
+            <Route path="/bots/:id/overview" element={<LocationProbe />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(await screen.findByTestId("bot-row-bot-1"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("current-path")).toHaveTextContent("/bots/bot-1/overview");
+    });
   });
 
   it("DashboardPage_RefetchOnIntervalMocked", async () => {
@@ -126,7 +178,9 @@ describe("DashboardPage", () => {
 
     render(
       <QueryClientProvider client={createQueryClient()}>
-        <DashboardPage />
+        <MemoryRouter>
+          <DashboardPage />
+        </MemoryRouter>
       </QueryClientProvider>,
     );
 

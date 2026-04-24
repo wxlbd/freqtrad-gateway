@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { useNavigate } from "react-router-dom";
 
 import { apiRequest } from "../../lib/api/client";
 
@@ -20,6 +21,7 @@ type BotSummary = {
 };
 
 export function DashboardPage() {
+  const navigate = useNavigate();
   const openTradesQuery = useQuery({
     queryKey: ["aggregate", "open-trades"],
     queryFn: () => apiRequest<AggregateOpenTrades>("/aggregate/open-trades"),
@@ -76,9 +78,10 @@ export function DashboardPage() {
           <tbody>
             {(botsQuery.data ?? []).map((bot) => (
               <tr
-                className="border-t border-zinc-800 text-zinc-200"
+                className="cursor-pointer border-t border-zinc-800 text-zinc-200 transition hover:bg-zinc-800/40"
                 data-testid={`bot-row-${bot.id}`}
                 key={bot.id}
+                onClick={() => navigate(`/bots/${bot.id}/overview`)}
               >
                 <td className="px-4 py-3">{bot.id}</td>
                 <td className="px-4 py-3">{bot.name}</td>

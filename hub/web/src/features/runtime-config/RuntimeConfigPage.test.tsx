@@ -2,10 +2,11 @@ import "@testing-library/jest-dom/vitest";
 
 import { QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Outlet, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createQueryClient } from "../../app/query-client";
+import type { BotWorkspaceContextValue } from "../bots/BotDetailPage";
 import { RuntimeConfigPage } from "./RuntimeConfigPage";
 
 describe("RuntimeConfigPage", () => {
@@ -81,20 +82,62 @@ describe("RuntimeConfigPage", () => {
 
     expect(screen.getByTestId("runtime-config-submit")).toBeDisabled();
   });
+
+  it("RuntimeConfigPage_UsesWorkspaceSnapshotForEditorAndSummary", async () => {
+    renderPageWithFetch(mockSuccessFetch({ diff: [] }));
+
+    fireEvent.change(screen.getByTestId("runtime-config-field-select"), {
+      target: { value: "max_open_trades" },
+    });
+
+    expect(screen.getByTestId("runtime-config-json-input")).toHaveValue("1");
+    expect(screen.getByText("ComposeSampleStrategy")).toBeInTheDocument();
+    expect(screen.getByText("trade_dry")).toBeInTheDocument();
+    expect(screen.getByText("5m")).toBeInTheDocument();
+  });
 });
 
-function renderPageWithFetch(fetchImpl: typeof fetch) {
+function renderPageWithFetch(
+  fetchImpl: typeof fetch,
+  context: BotWorkspaceContextValue = buildWorkspaceContext(),
+) {
   globalThis.fetch = fetchImpl;
 
   return render(
     <QueryClientProvider client={createQueryClient()}>
-      <MemoryRouter initialEntries={["/bots/bot-123/runtime-config"]}>
+      <MemoryRouter initialEntries={["/bots/bot-123/config"]}>
         <Routes>
-          <Route path="/bots/:id/runtime-config" element={<RuntimeConfigPage />} />
+          <Route path="/bots/:id" element={<Outlet context={context} />}>
+            <Route path="config" element={<RuntimeConfigPage />} />
+          </Route>
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
   );
+}
+
+function buildWorkspaceContext(): BotWorkspaceContextValue {
+  return {
+    botId: "bot-123",
+    bot: {
+      id: "bot-123",
+      name: "compose-bot",
+      mode: "trade_dry",
+      state: "online",
+      version: "2026.3",
+    },
+    runtimeConfig: {
+      state: "stopped",
+      strategy: "ComposeSampleStrategy",
+      timeframe: "5m",
+      max_open_trades: 1,
+    },
+    trades: [],
+    locks: [],
+    profit: undefined,
+    events: [],
+    authExpired: false,
+  };
 }
 
 function mockSuccessFetch(payload: unknown) {
@@ -103,7 +146,7 @@ function mockSuccessFetch(payload: unknown) {
       status: 200,
       headers: { "Content-Type": "application/json" },
     }),
-  ) as typeof fetch;
+  );
 }
 
 function mockValidationFetch(field: string) {
@@ -118,5 +161,5 @@ function mockValidationFetch(field: string) {
       }),
       { status: 400, headers: { "Content-Type": "application/json" } },
     ),
-  ) as typeof fetch;
+  );
 }

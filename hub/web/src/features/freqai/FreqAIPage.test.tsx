@@ -2,10 +2,11 @@ import "@testing-library/jest-dom/vitest";
 
 import { QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Outlet, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createQueryClient } from "../../app/query-client";
+import type { BotWorkspaceContextValue } from "../bots/BotDetailPage";
 import { FreqAIPage } from "./FreqAIPage";
 
 describe("FreqAIPage", () => {
@@ -32,6 +33,9 @@ describe("FreqAIPage", () => {
     renderPage();
 
     expect(await screen.findByTestId("freqai-empty")).toHaveTextContent("本 Bot 未启用 FreqAI");
+    expect(screen.getByText("freqai.enabled=true")).toBeInTheDocument();
+    expect(screen.getByText("self.freqai.start(...)")).toBeInTheDocument();
+    expect(screen.getByText("%%*")).toBeInTheDocument();
   });
 
   it("FreqAIPage_RendersCapabilityFields", async () => {
@@ -50,6 +54,9 @@ describe("FreqAIPage", () => {
       expect(screen.getByTestId("freqai-live-retrain-hours")).toHaveTextContent("24");
       expect(screen.getByTestId("freqai-identifier")).toHaveTextContent("btc-1");
       expect(screen.getByTestId("freqai-target-column-0")).toHaveTextContent("&s-up");
+      expect(screen.getByText("ComposeSampleStrategy")).toBeInTheDocument();
+      expect(screen.getByText("trade_dry")).toBeInTheDocument();
+      expect(screen.getByText("5m")).toBeInTheDocument();
     });
   });
 
@@ -82,9 +89,36 @@ function renderPage() {
     <QueryClientProvider client={createQueryClient()}>
       <MemoryRouter initialEntries={["/bots/bot-1/freqai"]}>
         <Routes>
-          <Route path="/bots/:id/freqai" element={<FreqAIPage />} />
+          <Route path="/bots/:id" element={<Outlet context={buildWorkspaceContext()} />}>
+            <Route path="freqai" element={<FreqAIPage />} />
+          </Route>
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
   );
+}
+
+function buildWorkspaceContext(): BotWorkspaceContextValue {
+  return {
+    botId: "bot-1",
+    bot: {
+      id: "bot-1",
+      name: "compose-bot",
+      mode: "trade_dry",
+      state: "online",
+      version: "2026.3",
+      freqai_enabled: false,
+    },
+    runtimeConfig: {
+      state: "stopped",
+      strategy: "ComposeSampleStrategy",
+      timeframe: "5m",
+      max_open_trades: 1,
+    },
+    trades: [],
+    locks: [],
+    profit: undefined,
+    events: [],
+    authExpired: false,
+  };
 }

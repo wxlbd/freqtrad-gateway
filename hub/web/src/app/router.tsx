@@ -1,6 +1,9 @@
 import { createBrowserRouter, Outlet } from "react-router-dom";
 
 import { BotDetailPage } from "../features/bots/BotDetailPage";
+import { BotChartsPage } from "../features/bots/BotChartsPage";
+import { BotOverviewPage } from "../features/bots/BotOverviewPage";
+import { BotTradesPage } from "../features/bots/BotTradesPage";
 import { BacktestsPage } from "../features/backtests/BacktestsPage";
 import { BacktestDetailPage } from "../features/backtests/BacktestDetailPage";
 import { DeploymentsPage } from "../features/deployments/DeploymentsPage";
@@ -48,12 +51,46 @@ export function createAppRoutes(isAuthenticated?: () => boolean) {
           element: <HomePage />,
         },
         {
-          path: "bots/:id",
-          element: <BotDetailPage />,
+          path: "dashboard",
+          element: <HomePage />,
         },
         {
-          path: "bots/:id/runtime-config",
-          element: <RuntimeConfigPage />,
+          path: "bots",
+          element: <HomePage />,
+        },
+        {
+          path: "bots/:id",
+          element: <BotDetailPage />,
+          children: [
+            {
+              index: true,
+              element: <BotOverviewPage />,
+            },
+            {
+              path: "overview",
+              element: <BotOverviewPage />,
+            },
+            {
+              path: "trades",
+              element: <BotTradesPage />,
+            },
+            {
+              path: "charts",
+              element: <BotChartsPage />,
+            },
+            {
+              path: "config",
+              element: <RuntimeConfigPage />,
+            },
+            {
+              path: "runtime-config",
+              element: <RuntimeConfigPage />,
+            },
+            {
+              path: "freqai",
+              element: <FreqAIPage />,
+            },
+          ],
         },
         {
           path: "backtests",
@@ -70,10 +107,6 @@ export function createAppRoutes(isAuthenticated?: () => boolean) {
         {
           path: "deployments/:id",
           element: <DeploymentDetailPage />,
-        },
-        {
-          path: "bots/:id/freqai",
-          element: <FreqAIPage />,
         },
       ],
     },
