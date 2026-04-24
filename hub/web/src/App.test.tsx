@@ -1,13 +1,36 @@
 import { render, screen } from "@testing-library/react";
 import "@testing-library/jest-dom/vitest";
-import { describe, expect, it } from "vitest";
+import { RouterProvider, createMemoryRouter } from "react-router-dom";
+import { beforeEach, describe, expect, it } from "vitest";
 
-import App from "./App";
+import { createAppRoutes } from "./app/router";
+import { useAuth } from "./features/auth/authStore";
 
 describe("App", () => {
-  it("renders the login page shell", async () => {
-    render(<App />);
+  beforeEach(() => {
+    sessionStorage.clear();
+    useAuth.getState().logout();
+  });
 
-    expect(await screen.findByTestId("login-page")).toHaveTextContent("登录页");
+  it("renders the authenticated Ant Design workbench shell", async () => {
+    useAuth.setState({
+      accessToken: "a1",
+      refreshToken: "r1",
+      user: {
+        id: "admin",
+        username: "admin",
+        role: "admin",
+      },
+    });
+
+    const router = createMemoryRouter(createAppRoutes(() => true), {
+      initialEntries: ["/dashboard"],
+    });
+
+    render(<RouterProvider router={router} />);
+
+    expect(await screen.findByTestId("app-shell")).toBeInTheDocument();
+    expect(screen.getByTestId("main-navigation")).toBeInTheDocument();
+    expect(screen.getByText("Freqtrade Hub")).toBeInTheDocument();
   });
 });

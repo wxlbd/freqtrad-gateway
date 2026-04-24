@@ -4,7 +4,6 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { RouterProvider, createMemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { AppShell } from "./AppShell";
 import { createAppRoutes } from "./router";
 import { useAuth } from "../features/auth/authStore";
 
@@ -22,11 +21,7 @@ describe("router", () => {
       initialEntries: ["/"],
     });
 
-    render(
-      <AppShell>
-        <RouterProvider router={router} />
-      </AppShell>,
-    );
+    render(<RouterProvider router={router} />);
 
     expect(await screen.findByTestId("login-page")).toBeInTheDocument();
     expect(screen.queryByTestId("protected-outlet")).not.toBeInTheDocument();
@@ -76,11 +71,7 @@ describe("router", () => {
       initialEntries: ["/"],
     });
 
-    render(
-      <AppShell>
-        <RouterProvider router={router} />
-      </AppShell>,
-    );
+    render(<RouterProvider router={router} />);
 
     fireEvent.change(screen.getByLabelText("用户名"), {
       target: { value: "alice" },
@@ -166,11 +157,7 @@ describe("router", () => {
       initialEntries: ["/bots/bot-1"],
     });
 
-    render(
-      <AppShell>
-        <RouterProvider router={router} />
-      </AppShell>,
-    );
+    render(<RouterProvider router={router} />);
 
     await waitFor(() => {
       expect(router.state.location.pathname).toBe("/bots/bot-1");

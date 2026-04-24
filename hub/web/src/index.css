@@ -1,3 +1,45 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+html,
+body,
+#root {
+  min-height: 100%;
+  margin: 0;
+}
+
+body {
+  background: #f4f6f8;
+}
+
+.hub-shell {
+  min-height: 100vh;
+}
+
+.hub-brand {
+  display: flex;
+  align-items: center;
+  height: 64px;
+  padding: 0 20px;
+  color: #ffffff;
+  text-decoration: none;
+}
+
+.hub-brand .ant-typography {
+  color: #ffffff;
+}
+
+.hub-header {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  border-bottom: 1px solid #e5e7eb;
+  box-shadow: 0 1px 0 rgba(15, 23, 42, 0.04);
+}
+
+.hub-content {
+  min-height: calc(100vh - 64px);
+  padding: 24px;
+  overflow: auto;
+}

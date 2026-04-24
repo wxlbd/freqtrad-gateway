@@ -1,4 +1,4 @@
-import { createBrowserRouter, Outlet } from "react-router-dom";
+import { createBrowserRouter } from "react-router-dom";
 
 import { BotDetailPage } from "../features/bots/BotDetailPage";
 import { BotChartsPage } from "../features/bots/BotChartsPage";
@@ -13,11 +13,20 @@ import { FreqAIPage } from "../features/freqai/FreqAIPage";
 import { LoginPage } from "../features/auth/LoginPage";
 import { RuntimeConfigPage } from "../features/runtime-config/RuntimeConfigPage";
 import { useAuth } from "../features/auth/authStore";
+import { AppShell } from "./AppShell";
 
 function HomePage() {
   return (
     <div data-testid="protected-outlet">
       <DashboardPage />
+    </div>
+  );
+}
+
+function RoutePlaceholder({ title }: { title: string }) {
+  return (
+    <div data-testid="route-placeholder">
+      <h1>{title}</h1>
     </div>
   );
 }
@@ -33,7 +42,7 @@ export function ProtectedRoute({
     return <LoginPage />;
   }
 
-  return <Outlet />;
+  return <AppShell />;
 }
 
 export function createAppRoutes(isAuthenticated?: () => boolean) {
@@ -93,6 +102,22 @@ export function createAppRoutes(isAuthenticated?: () => boolean) {
           ],
         },
         {
+          path: "data",
+          element: <RoutePlaceholder title="数据中心" />,
+        },
+        {
+          path: "data/snapshots/:id",
+          element: <RoutePlaceholder title="数据快照" />,
+        },
+        {
+          path: "data/pairlists/:id",
+          element: <RoutePlaceholder title="交易对列表" />,
+        },
+        {
+          path: "data/launch-manifests/:id",
+          element: <RoutePlaceholder title="启动清单" />,
+        },
+        {
           path: "backtests",
           element: <BacktestsPage />,
         },
@@ -107,6 +132,10 @@ export function createAppRoutes(isAuthenticated?: () => boolean) {
         {
           path: "deployments/:id",
           element: <DeploymentDetailPage />,
+        },
+        {
+          path: "settings",
+          element: <RoutePlaceholder title="系统设置" />,
         },
       ],
     },
