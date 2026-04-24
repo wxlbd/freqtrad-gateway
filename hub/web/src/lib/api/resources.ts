@@ -32,7 +32,7 @@ export const hubApi = {
   getBot: (botId: string) => apiRequest<Bot>(`/bots/${botId}`),
   createBot: (payload: JsonRecord) => apiWrite<Bot>("/bots", jsonInit("POST", payload)),
   updateBot: (botId: string, payload: JsonRecord) =>
-    apiWrite<Bot>(`/bots/${botId}`, jsonInit("PUT", payload)),
+    apiWrite<Bot>(`/bots/${botId}`, jsonInit("PATCH", payload)),
   deleteBot: (botId: string) =>
     apiWrite<void>(`/bots/${botId}`, { method: "DELETE" }),
   botAction: (botId: string, action: string, payload?: JsonRecord) =>
@@ -78,9 +78,9 @@ export const hubApi = {
     apiRequest<{ publishability: Publishability; gates: QualityGate[] }>(
       `/backtests/${taskId}/validations`,
     ),
-  enqueueValidation: (taskId: string, payload?: JsonRecord) =>
+  enqueueValidation: (taskId: string, gateType: string, payload?: JsonRecord) =>
     apiWrite<JsonRecord>(
-      `/backtests/${taskId}/validations`,
+      `/backtests/${taskId}/validations/${gateType}`,
       jsonInit("POST", payload),
     ),
   overrideGate: (taskId: string, gateType: string, payload: JsonRecord) =>

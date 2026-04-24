@@ -86,11 +86,12 @@ export type BacktestDetail = {
 };
 
 export type QualityGate = {
+  id?: string;
   gate_type: string;
   status: string;
   coverage_pct?: number;
-  reason?: string;
-  details?: Record<string, unknown>;
+  override_by?: string;
+  override_reason?: string;
 };
 
 export type Publishability = {
@@ -99,33 +100,37 @@ export type Publishability = {
 };
 
 export type DataSnapshot = {
-  data_snapshot_id: string;
-  bot_id?: string;
-  exchange?: string;
-  timeframe?: string;
-  timerange?: string;
-  pair_count?: number;
-  created_at?: string;
-  created_by?: string;
+  id: string;
+  exchange: string;
+  trading_mode: string;
+  candle_types: string[];
+  timeframes: string[];
+  timerange: string;
+  pairlist_snapshot_id: string;
+  startup_buffer_candles: number;
+  status: string;
+  datadir_ref: string;
+  created_at: string;
 };
 
 export type PairlistSnapshot = {
-  pairlist_snapshot_id: string;
-  pairs: string[];
-  source?: string;
+  id: string;
+  source_type: string;
+  pair_count: number;
+  pairlist_ref?: string;
   created_at?: string;
 };
 
 export type LaunchManifest = {
-  launch_manifest_id: string;
-  strategy_ref: string;
-  config_ref: string;
+  id: string;
+  strategy_revision_id?: string;
+  config_ref?: string;
+  config_snapshot_id?: string;
   data_snapshot_id: string;
   pairlist_snapshot_id: string;
   image_digest?: string;
   target_freqtrade_version?: string;
   created_at?: string;
-  created_by?: string;
 };
 
 export type DeploymentRow = {

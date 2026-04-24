@@ -8,7 +8,7 @@ export function StatusTag({ status }: { status: string }) {
   return <Tag color={statusColor(status)}>{status}</Tag>;
 }
 
-function statusColor(status: string): string | undefined {
+function statusColor(status: string): string {
   if (greenStatuses.has(status)) {
     return "green";
   }
@@ -21,5 +21,5 @@ function statusColor(status: string): string | undefined {
     return "red";
   }
 
-  return undefined;
+  return "default";
 }
