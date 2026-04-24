@@ -72,7 +72,10 @@ export const hubApi = {
   listBacktests: () => apiRequest<BacktestRow[]>("/backtests"),
   getBacktest: (taskId: string) => apiRequest<BacktestDetail>(`/backtests/${taskId}`),
   createBacktest: (payload: JsonRecord) =>
-    apiWrite<BacktestDetail>("/backtests", jsonInit("POST", payload)),
+    apiWrite<{ task_id: string; status: string }>(
+      "/backtests",
+      jsonInit("POST", payload),
+    ),
 
   getValidations: (taskId: string) =>
     apiRequest<{ publishability: Publishability; gates: QualityGate[] }>(

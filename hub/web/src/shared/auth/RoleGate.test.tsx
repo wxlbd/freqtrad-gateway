@@ -4,7 +4,7 @@ import { render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { useAuth } from "../../features/auth/authStore";
-import { RoleGate } from "./RoleGate";
+import { canAccess, RoleGate } from "./RoleGate";
 
 describe("RoleGate", () => {
   beforeEach(() => {
@@ -40,5 +40,10 @@ describe("RoleGate", () => {
     );
 
     expect(screen.getByText("dry-run publish")).toBeInTheDocument();
+  });
+
+  it("canAccess_TreatsMissingRoleAsViewer", () => {
+    expect(canAccess(undefined, "operator")).toBe(false);
+    expect(canAccess(undefined, "viewer")).toBe(true);
   });
 });

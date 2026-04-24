@@ -5,8 +5,8 @@ import type { Role } from "../../lib/api/types";
 
 const rank: Record<Role, number> = { viewer: 1, operator: 2, admin: 3 };
 
-export function canAccess(role: Role, minRole: Role): boolean {
-  return rank[role] >= rank[minRole];
+export function canAccess(role: Role | undefined, minRole: Role): boolean {
+  return rank[role ?? "viewer"] >= rank[minRole];
 }
 
 export function RoleGate({
