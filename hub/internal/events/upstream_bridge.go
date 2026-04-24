@@ -3,6 +3,9 @@ package events
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"net/url"
+	"strings"
 	"sync"
 	"time"
 
@@ -17,16 +20,27 @@ type BotReader interface {
 	List(ctx context.Context) ([]*bots.Bot, error)
 }
 
+type BotCredentialReader interface {
+	GetDecryptedCredentials(ctx context.Context, botID uuid.UUID) (username, password, wsToken string, err error)
+}
+
 type UpstreamBridge struct {
 	bots      BotReader
+	creds     BotCredentialReader
 	lease     *Manager
 	publisher *Publisher
 	mu        sync.Mutex
 	running   map[uuid.UUID]context.CancelFunc
 }
 
-func NewUpstreamBridge(botReader BotReader, lease *Manager, publisher *Publisher) *UpstreamBridge {
-	return &UpstreamBridge{bots: botReader, lease: lease, publisher: publisher, running: map[uuid.UUID]context.CancelFunc{}}
+func NewUpstreamBridge(botReader BotReader, credentialReader BotCredentialReader, lease *Manager, publisher *Publisher) *UpstreamBridge {
+	return &UpstreamBridge{
+		bots:      botReader,
+		creds:     credentialReader,
+		lease:     lease,
+		publisher: publisher,
+		running:   map[uuid.UUID]context.CancelFunc{},
+	}
 }
 
 func (b *UpstreamBridge) Run(ctx context.Context) error {
@@ -86,7 +100,15 @@ func (b *UpstreamBridge) runBot(ctx context.Context, bot *bots.Bot, lease *Lease
 		delete(b.running, bot.ID)
 		b.mu.Unlock()
 	}()
-	conn, _, err := websocket.Dial(ctx, bot.WSBaseURL, nil)
+	_, _, wsToken, err := b.creds.GetDecryptedCredentials(ctx, bot.ID)
+	if err != nil {
+		return
+	}
+	wsURL, err := resolveUpstreamWSURL(bot.WSBaseURL, wsToken)
+	if err != nil {
+		return
+	}
+	conn, _, err := websocket.Dial(ctx, wsURL, nil)
 	if err != nil {
 		return
 	}
@@ -132,4 +154,34 @@ func (b *UpstreamBridge) stopAll() {
 		cancel()
 	}
 	b.running = map[uuid.UUID]context.CancelFunc{}
+}
+
+func resolveUpstreamWSURL(baseURL, wsToken string) (string, error) {
+	parsed, err := url.Parse(strings.TrimSpace(baseURL))
+	if err != nil {
+		return "", err
+	}
+	if parsed.Scheme != "ws" && parsed.Scheme != "wss" {
+		return "", fmt.Errorf("unsupported websocket scheme %q", parsed.Scheme)
+	}
+	if parsed.Host == "" {
+		return "", fmt.Errorf("websocket host is required")
+	}
+
+	path := strings.TrimRight(parsed.Path, "/")
+	if path == "" {
+		parsed.Path = "/api/v1/message/ws"
+	} else if path != "/api/v1/message/ws" {
+		parsed.Path = path + "/api/v1/message/ws"
+	}
+
+	query := parsed.Query()
+	if token := strings.TrimSpace(wsToken); token != "" {
+		query.Set("token", token)
+	}
+	if query.Get("token") == "" {
+		return "", fmt.Errorf("websocket token is required")
+	}
+	parsed.RawQuery = query.Encode()
+	return parsed.String(), nil
 }

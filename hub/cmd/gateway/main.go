@@ -188,7 +188,7 @@ func run(ctx context.Context) error {
 	))
 	leaseManager := events.NewManager(redisClient, clk, appName+"-"+uuid.Must(uuid.NewRandom()).String())
 	publisher := events.NewPublisher(redisClient, clk)
-	bridge := events.NewUpstreamBridge(botService, leaseManager, publisher)
+	bridge := events.NewUpstreamBridge(botService, botService, leaseManager, publisher)
 	go func() {
 		_ = bridge.Run(ctx)
 	}()
