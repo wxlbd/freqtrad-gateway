@@ -3,7 +3,7 @@ services:
   hub-gateway:
     build:
       context: .
-      dockerfile: hub/deploy/docker/Dockerfile.go
+      dockerfile: hub/deploy/docker/Dockerfile.gateway
       target: dev
     working_dir: /workspace/hub
     volumes:

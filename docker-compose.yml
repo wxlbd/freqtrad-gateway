@@ -114,7 +114,7 @@ services:
   hub-migrate:
     build:
       context: .
-      dockerfile: hub/deploy/docker/Dockerfile.go
+      dockerfile: hub/deploy/docker/Dockerfile.gateway
       target: runtime
     env_file: .env
     environment:
@@ -128,7 +128,7 @@ services:
   hub-seed-user:
     build:
       context: .
-      dockerfile: hub/deploy/docker/Dockerfile.go
+      dockerfile: hub/deploy/docker/Dockerfile.gateway
       target: runtime
     env_file: .env
     environment:
@@ -160,7 +160,7 @@ services:
   hub-seed-bot:
     build:
       context: .
-      dockerfile: hub/deploy/docker/Dockerfile.go
+      dockerfile: hub/deploy/docker/Dockerfile.gateway
       target: runtime
     env_file: .env
     environment:
@@ -176,7 +176,7 @@ services:
   hub-gateway:
     build:
       context: .
-      dockerfile: hub/deploy/docker/Dockerfile.go
+      dockerfile: hub/deploy/docker/Dockerfile.gateway
       target: runtime
     env_file: .env
     environment:

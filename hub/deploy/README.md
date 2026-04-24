@@ -2,11 +2,12 @@
 
 以下命令都在仓库根目录执行。
 
-## 基础模式
+## 启动
 
 ```bash
 cp .env.example .env
 docker compose up --build
+docker compose -f hub/deploy/docker-compose.dev.yml up -d
 ```
 
 默认账号：
@@ -14,16 +15,24 @@ docker compose up --build
 - Hub 管理员：`admin / admin123456`
 - Freqtrade API：`ftbot / ftbotpass`
 
-## 开发模式
+## 迁移
+
+```bash
+make -C hub migrate-up
+```
+
+`hub-migrate` 是数据库迁移唯一入口；不要再单独执行旧的迁移命令。
+
+## 本地运行
 
 ```bash
 cp .env.example .env
 docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
+make -C hub run-hub
 ```
 
 ## 说明
 
-- `hub-migrate` 是数据库迁移唯一入口；不要再单独执行旧的迁移命令。
 - `hub-data-worker` 与 `hub-backtest-worker` 使用独立命名卷 `hub_worker_user_data`，和根目录 `./user_data` 的 Freqtrade 数据分离。
 - 基础模式下，`hub-web` 通过 Nginx 只代理 `/api/hub/v1`（含 `/api/hub/v1/ws`），不会暴露 `/api/hub/internal`。
 - 开发模式下，`hub-web` 是 Vite dev server，`/api/hub` 请求通过前端开发代理转发到 Gateway，仅用于本地联调。
