@@ -1,7 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
+
+import { useQueryClient } from "@tanstack/react-query";
+import { Alert, Button, Card, Col, Descriptions, Form, Input, Row, Select, Table, Tag, Typography } from "antd";
+import type { ColumnsType } from "antd/es/table";
+import type { HTMLAttributes } from "react";
 import { useParams } from "react-router-dom";
 
-import { ApiError, apiRequest } from "../../lib/api/client";
+import { ApiError } from "../../lib/api/client";
+import { hubApi } from "../../lib/api/resources";
 import { useBotWorkspace } from "../bots/BotDetailPage";
 
 type DiffEntry = {
@@ -46,19 +52,14 @@ const fieldDraftDefaults: Record<string, unknown> = {
 
 export function RuntimeConfigPage() {
   const { id = "" } = useParams();
+  const queryClient = useQueryClient();
   const { bot, runtimeConfig } = useBotWorkspace();
   const [field, setField] = useState("timeframe");
   const [rawJson, setRawJson] = useState(() => buildDraftValue(undefined, "timeframe"));
   const [diff, setDiff] = useState<DiffEntry[]>([]);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const isJsonValid = useMemo(() => {
-    try {
-      JSON.parse(rawJson);
-      return true;
-    } catch {
-      return false;
-    }
-  }, [rawJson]);
+  const [saving, setSaving] = useState(false);
+  const isJsonValid = useMemo(() => isValidJson(rawJson), [rawJson]);
 
   useEffect(() => {
     setRawJson(buildDraftValue(runtimeConfig, field));
@@ -66,150 +67,194 @@ export function RuntimeConfigPage() {
 
   async function handleSubmit() {
     setFieldErrors({});
+    setSaving(true);
 
     try {
-      const response = await apiRequest<{ diff: DiffEntry[] }>(
-        `/bots/${id}/config/runtime`,
-        {
-          method: "PUT",
-          headers: {
-            "Content-Type": "application/json",
-            "Idempotency-Key":
-              globalThis.crypto?.randomUUID?.() ?? `runtime-config-${id}-${field}`,
-          },
-          body: JSON.stringify({
-            patches: [{ path: field, value: JSON.parse(rawJson) }],
-          }),
-        },
-      );
-
+      const response = await hubApi.updateRuntimeConfig(id, {
+        patches: [{ path: field, value: JSON.parse(rawJson) }],
+      });
+      await hubApi.reloadRuntimeConfig(id);
+      await queryClient.invalidateQueries({ queryKey: ["bot", id, "config"] });
       setDiff(response.diff);
     } catch (error) {
-      if (error instanceof ApiError) {
-        const details = error.details as { field?: string } | undefined;
-
-        if (details?.field) {
-          setFieldErrors({ [details.field]: `${details.field} 校验失败` });
-        }
-      }
+      setFieldErrors(resolveFieldErrors(error));
+    } finally {
+      setSaving(false);
     }
   }
 
   return (
-    <div className="space-y-6">
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1.6fr),minmax(320px,1fr)]">
-        <section className="rounded-[28px] border border-zinc-800 bg-zinc-900/70 p-6">
-          <SectionHeader
-            description="仅允许编辑白名单字段；切换字段时会优先回填当前运行值。"
-            title="运行参数编辑器"
+    <div className="runtime-config-page">
+      <Row gutter={[16, 16]}>
+        <Col xs={24} xl={16}>
+          <EditorCard
+            field={field}
+            fieldErrors={fieldErrors}
+            isJsonValid={isJsonValid}
+            rawJson={rawJson}
+            saving={saving}
+            onFieldChange={setField}
+            onJsonChange={setRawJson}
+            onSubmit={handleSubmit}
           />
-
-          <div className="grid gap-4 md:grid-cols-[220px,1fr]">
-            <label className="text-sm text-zinc-300">
-              字段
-              <select
-                className="mt-1 w-full rounded-2xl border border-zinc-700 bg-zinc-950 px-3 py-2 text-zinc-100"
-                data-testid="runtime-config-field-select"
-                value={field}
-                onChange={(event) => setField(event.target.value)}
-              >
-                {allowedFields.map((item) => (
-                  <option key={item} value={item}>
-                    {item}
-                  </option>
-                ))}
-                {blockedFields.map((item) => (
-                  <option disabled key={item} value={item}>
-                    {item}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label className="text-sm text-zinc-300">
-              JSON 值
-              <textarea
-                className="mt-1 min-h-[220px] w-full rounded-2xl border border-zinc-700 bg-zinc-950 px-3 py-2 font-mono text-sm text-zinc-100"
-                data-testid="runtime-config-json-input"
-                value={rawJson}
-                onChange={(event) => setRawJson(event.target.value)}
-              />
-            </label>
-          </div>
-
-          <div className="mt-4 flex items-center gap-3">
-            <button
-              className="rounded-2xl bg-zinc-100 px-4 py-2 text-sm font-medium text-zinc-950 disabled:cursor-not-allowed disabled:opacity-60"
-              data-testid="runtime-config-submit"
-              disabled={!isJsonValid}
-              onClick={handleSubmit}
-              type="button"
-            >
-              提交变更
-            </button>
-            {!isJsonValid ? <span className="text-sm text-amber-300">JSON 格式无效</span> : null}
-          </div>
-
-          {Object.entries(fieldErrors).map(([name, message]) => (
-            <p className="mt-3 text-sm text-rose-300" data-testid={`field-error-${name}`} key={name} role="alert">
-              {message}
-            </p>
-          ))}
-        </section>
-
-        <div className="space-y-6">
-          <section className="rounded-[28px] border border-zinc-800 bg-zinc-900/70 p-6">
-            <SectionHeader description="用于校对本次修改是否符合当前 Bot 上下文。" title="当前运行快照" />
-            <dl className="space-y-4 text-sm">
-              <MetaRow label="Bot" value={bot?.name ?? "-"} />
-              <MetaRow label="模式" value={bot?.mode ?? "-"} />
-              <MetaRow label="策略" value={stringValue(runtimeConfig?.strategy) ?? "-"} />
-              <MetaRow label="周期" value={stringValue(runtimeConfig?.timeframe) ?? "-"} />
-              <MetaRow label="最大开仓" value={formatNumber(runtimeConfig?.max_open_trades)} />
-            </dl>
-          </section>
-
-          <section className="rounded-[28px] border border-zinc-800 bg-zinc-900/70 p-6">
-            <SectionHeader description="这些路径不属于运行参数白名单，不能在此页面直接修改。" title="受限字段" />
-            <div className="flex flex-wrap gap-2">
-              {blockedFields.map((item) => (
-                <span
-                  className="rounded-full border border-zinc-800 bg-zinc-950/70 px-3 py-1.5 text-sm text-zinc-300"
-                  key={item}
-                >
-                  {item}
-                </span>
-              ))}
-            </div>
-          </section>
-        </div>
-      </div>
-
-      <section className="rounded-[28px] border border-zinc-800 bg-zinc-900/70 p-6">
-        <SectionHeader description="提交成功后展示 before / after，便于回读验证。" title="变更预览" />
-
-        {diff.length === 0 ? (
-          <EmptyState message="尚未生成 diff。提交运行参数变更后会在这里展示差异。" />
-        ) : (
-          <div className="space-y-3">
-            {diff.map((entry) => (
-              <article
-                className="rounded-2xl border border-zinc-800 bg-zinc-950/60 px-4 py-4 text-sm text-zinc-200"
-                data-testid={`config-diff-row-${entry.path}`}
-                key={entry.path}
-              >
-                <div className="font-medium text-zinc-100">{entry.path}</div>
-                <div className="mt-3 grid gap-3 md:grid-cols-2">
-                  <DiffColumn label="Before" value={entry.before} />
-                  <DiffColumn label="After" value={entry.after} />
-                </div>
-              </article>
-            ))}
-          </div>
-        )}
-      </section>
+        </Col>
+        <Col xs={24} xl={8}>
+          <SnapshotCard botName={bot?.name ?? "-"} mode={bot?.mode ?? "-"} runtimeConfig={runtimeConfig} />
+          <BlockedFieldsCard />
+        </Col>
+      </Row>
+      <DiffCard diff={diff} />
     </div>
   );
+}
+
+function EditorCard({
+  field,
+  fieldErrors,
+  isJsonValid,
+  onFieldChange,
+  onJsonChange,
+  onSubmit,
+  rawJson,
+  saving,
+}: {
+  field: string;
+  fieldErrors: Record<string, string>;
+  isJsonValid: boolean;
+  rawJson: string;
+  saving: boolean;
+  onFieldChange: (field: string) => void;
+  onJsonChange: (value: string) => void;
+  onSubmit: () => void;
+}) {
+  return (
+    <Card title="运行参数编辑器">
+      <Form layout="vertical">
+        <Form.Item label="字段">
+          <Select
+            data-testid="runtime-config-field-select"
+            options={fieldOptions}
+            value={field}
+            virtual={false}
+            onChange={onFieldChange}
+          />
+        </Form.Item>
+        <Form.Item label="JSON 值">
+          <Input.TextArea
+            data-testid="runtime-config-json-input"
+            rows={10}
+            spellCheck={false}
+            value={rawJson}
+            onChange={(event) => onJsonChange(event.target.value)}
+          />
+        </Form.Item>
+        {!isJsonValid ? <Alert showIcon title="JSON 格式无效" type="warning" /> : null}
+        <FieldErrors errors={fieldErrors} />
+        <Button
+          data-testid="runtime-config-submit"
+          disabled={!isJsonValid}
+          loading={saving}
+          type="primary"
+          onClick={onSubmit}
+        >
+          提交变更
+        </Button>
+      </Form>
+    </Card>
+  );
+}
+
+function SnapshotCard({
+  botName,
+  mode,
+  runtimeConfig,
+}: {
+  botName: string;
+  mode: string;
+  runtimeConfig?: Record<string, unknown>;
+}) {
+  return (
+    <Card className="runtime-config-side-card" title="当前运行快照">
+      <Descriptions
+        column={1}
+        items={[
+          { key: "bot", label: "Bot", children: botName },
+          { key: "mode", label: "模式", children: mode },
+          { key: "strategy", label: "策略", children: stringValue(runtimeConfig?.strategy) ?? "-" },
+          { key: "timeframe", label: "周期", children: stringValue(runtimeConfig?.timeframe) ?? "-" },
+          { key: "max", label: "最大开仓", children: formatNumber(runtimeConfig?.max_open_trades) },
+        ]}
+      />
+    </Card>
+  );
+}
+
+function BlockedFieldsCard() {
+  return (
+    <Card className="runtime-config-side-card" title="受限字段">
+      <Typography.Paragraph type="secondary">这些路径不属于运行参数白名单，不能在此页面直接修改。</Typography.Paragraph>
+      {blockedFields.map((item) => (
+        <Tag data-testid={`blocked-field-${item}`} key={item}>
+          {item}
+        </Tag>
+      ))}
+    </Card>
+  );
+}
+
+function DiffCard({ diff }: { diff: DiffEntry[] }) {
+  return (
+    <Card className="runtime-config-diff-card" title="变更预览">
+      <Table<DiffEntry>
+        columns={diffColumns}
+        dataSource={diff}
+        locale={{ emptyText: "尚未生成 diff。提交运行参数变更后会在这里展示差异。" }}
+        pagination={false}
+        rowKey="path"
+        onRow={(entry) =>
+          ({
+            "data-testid": `config-diff-row-${entry.path}`,
+          }) as HTMLAttributes<HTMLElement>
+        }
+      />
+    </Card>
+  );
+}
+
+function FieldErrors({ errors }: { errors: Record<string, string> }) {
+  return (
+    <>
+      {Object.entries(errors).map(([name, message]) => (
+        <Alert
+          data-testid={`field-error-${name}`}
+          key={name}
+          role="alert"
+          showIcon
+          title={message}
+          type="error"
+        />
+      ))}
+    </>
+  );
+}
+
+const fieldOptions = [
+  ...allowedFields.map((item) => ({ label: item, value: item })),
+  ...blockedFields.map((item) => ({
+    disabled: true,
+    label: <span data-testid={`blocked-option-${item}`}>{item}</span>,
+    value: item,
+  })),
+];
+
+const diffColumns: ColumnsType<DiffEntry> = [
+  { title: "路径", dataIndex: "path" },
+  { title: "Before", dataIndex: "before", render: renderCode },
+  { title: "After", dataIndex: "after", render: renderCode },
+];
+
+function renderCode(value: string) {
+  return <Typography.Text code>{value}</Typography.Text>;
 }
 
 function buildDraftValue(config: Record<string, unknown> | undefined, field: string) {
@@ -232,39 +277,22 @@ function readFieldValue(config: Record<string, unknown> | undefined, path: strin
   return current;
 }
 
-function SectionHeader({ description, title }: { description: string; title: string }) {
-  return (
-    <div className="mb-4 space-y-1">
-      <h2 className="text-lg font-semibold text-zinc-100">{title}</h2>
-      <p className="text-sm text-zinc-400">{description}</p>
-    </div>
-  );
+function resolveFieldErrors(error: unknown) {
+  if (!(error instanceof ApiError)) {
+    throw error;
+  }
+
+  const details = error.details as { field?: string } | undefined;
+  return details?.field ? { [details.field]: `${details.field} 校验失败` } : { _form: error.code };
 }
 
-function MetaRow({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex items-center justify-between gap-4 border-b border-zinc-800/80 pb-3 last:border-b-0 last:pb-0">
-      <dt className="text-zinc-500">{label}</dt>
-      <dd className="text-right font-medium text-zinc-100">{value}</dd>
-    </div>
-  );
-}
-
-function DiffColumn({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="rounded-2xl border border-zinc-800 bg-zinc-900/70 px-4 py-3">
-      <div className="text-xs uppercase tracking-[0.24em] text-zinc-500">{label}</div>
-      <pre className="mt-3 whitespace-pre-wrap break-all font-mono text-xs text-zinc-200">{String(value)}</pre>
-    </div>
-  );
-}
-
-function EmptyState({ message }: { message: string }) {
-  return (
-    <div className="rounded-2xl border border-dashed border-zinc-800 bg-zinc-950/50 px-4 py-5 text-sm text-zinc-400">
-      {message}
-    </div>
-  );
+function isValidJson(rawJson: string) {
+  try {
+    JSON.parse(rawJson);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function formatNumber(value: unknown) {

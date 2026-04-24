@@ -1,140 +1,236 @@
 import { useQuery } from "@tanstack/react-query";
+import { Alert, Card, Col, Descriptions, Empty, Row, Space, Statistic, Tabs, Tag, Typography } from "antd";
 import { useParams } from "react-router-dom";
 
-import { ApiError, apiRequest } from "../../lib/api/client";
+import { ApiError } from "../../lib/api/client";
+import { hubApi } from "../../lib/api/resources";
+import type { FreqAISummary } from "../../lib/api/types";
+import { ErrorState } from "../../shared/errors/ErrorState";
 import { useBotWorkspace } from "../bots/BotDetailPage";
 
-type Capability = {
-  enabled: boolean;
-  live_retrain_hours: number;
-  identifier: string;
-  target_columns: string[];
-};
+type JsonRecord = Record<string, unknown>;
 
 export function FreqAIPage() {
   const { id = "" } = useParams();
   const { bot, runtimeConfig } = useBotWorkspace();
-  const query = useQuery({
-    queryKey: ["freqai", id],
-    queryFn: () => apiRequest<Capability>(`/bots/${id}/freqai/summary`),
+  const summaryQuery = useQuery({
+    queryKey: ["freqai", id, "summary"],
+    queryFn: () => hubApi.getFreqAISummary(id),
+    enabled: Boolean(id),
+    retry: false,
+  });
+  const isDisabled = summaryQuery.error instanceof ApiError && summaryQuery.error.code === "FEATURE_NOT_ENABLED";
+  const enabled = Boolean(summaryQuery.data?.enabled);
+  const details = useFreqAIDetails(id, enabled);
+
+  if (isDisabled) {
+    return <DisabledFreqAIState bot={bot?.name ?? id} runtimeConfig={runtimeConfig} />;
+  }
+
+  if (summaryQuery.error) {
+    return <ErrorState error={summaryQuery.error} onRetry={() => void summaryQuery.refetch()} />;
+  }
+
+  return (
+    <div className="freqai-page">
+      <Row gutter={[16, 16]}>
+        <Col xs={24} xl={16}>
+          <Card title="FreqAI 条件能力">
+            <Tabs items={buildTabs(summaryQuery.data, details)} />
+          </Card>
+        </Col>
+        <Col xs={24} xl={8}>
+          <RuntimeContextCard botName={bot?.name ?? "-"} mode={bot?.mode ?? "-"} runtimeConfig={runtimeConfig} />
+          <PrerequisitesCard />
+        </Col>
+      </Row>
+    </div>
+  );
+}
+
+function useFreqAIDetails(botId: string, enabled: boolean) {
+  const predictionsQuery = useQuery({
+    queryKey: ["freqai", botId, "predictions"],
+    queryFn: () => hubApi.getFreqAIPredictions(botId),
+    enabled: Boolean(botId && enabled),
+    retry: false,
+  });
+  const trainingQuery = useQuery({
+    queryKey: ["freqai", botId, "training"],
+    queryFn: () => hubApi.getFreqAITraining(botId),
+    enabled: Boolean(botId && enabled),
+    retry: false,
+  });
+  const featuresQuery = useQuery({
+    queryKey: ["freqai", botId, "features"],
+    queryFn: () => hubApi.getFreqAIFeatures(botId),
+    enabled: Boolean(botId && enabled),
     retry: false,
   });
 
-  const capability = query.data;
-  const isDisabled = query.error instanceof ApiError && query.error.code === "FEATURE_NOT_ENABLED";
+  return { featuresQuery, predictionsQuery, trainingQuery };
+}
 
+function buildTabs(
+  summary: FreqAISummary | undefined,
+  details: ReturnType<typeof useFreqAIDetails>,
+) {
+  return [
+    { key: "summary", label: "摘要", children: <SummaryPanel summary={summary} /> },
+    {
+      key: "predictions",
+      label: "预测",
+      forceRender: true,
+      children: <JsonPanel data={details.predictionsQuery.data} emptyText="暂无预测观测" />,
+    },
+    {
+      key: "training",
+      label: "训练",
+      forceRender: true,
+      children: <JsonPanel data={details.trainingQuery.data} emptyText="暂无训练状态" />,
+    },
+    {
+      key: "features",
+      label: "特征",
+      forceRender: true,
+      children: <FeaturesPanel columns={details.featuresQuery.data?.feature_columns ?? []} />,
+    },
+  ];
+}
+
+function SummaryPanel({ summary }: { summary?: FreqAISummary }) {
   return (
-    <div className="space-y-6">
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1.5fr),minmax(320px,1fr)]">
-        <section className="rounded-[28px] border border-zinc-800 bg-zinc-900/70 p-6">
-          <SectionHeader
-            description="FreqAI 属于条件能力，只有在策略和配置同时满足前置条件时才会暴露完整观测。"
-            title="FreqAI 实验室"
+    <Row gutter={[16, 16]}>
+      <Col xs={24} md={8}>
+        <Card data-testid="freqai-live-retrain-hours" size="small">
+          <Statistic
+            title="Live Retrain Hours"
+            value={summary?.live_retrain_hours ?? "-"}
           />
-
-          {isDisabled ? (
-            <div
-              className="rounded-2xl border border-zinc-800 bg-zinc-950/60 p-5 text-sm text-zinc-300"
-              data-testid="freqai-empty"
-            >
-              本 Bot 未启用 FreqAI
-            </div>
-          ) : (
-            <div className="grid gap-4 md:grid-cols-3">
-              <MetricCard label="Live Retrain Hours">
-                <span data-testid="freqai-live-retrain-hours">{capability?.live_retrain_hours ?? "-"}</span>
-              </MetricCard>
-              <MetricCard label="Identifier">
-                <span data-testid="freqai-identifier">{capability?.identifier ?? "-"}</span>
-              </MetricCard>
-              <MetricCard label="Target Columns">
-                <div className="mt-1 flex flex-wrap gap-2">
-                  {(capability?.target_columns ?? []).map((column, index) => (
-                    <span
-                      className="rounded-full border border-zinc-700 px-3 py-1 text-sm text-zinc-100"
-                      data-testid={`freqai-target-column-${index}`}
-                      key={column}
-                    >
-                      {column}
-                    </span>
-                  ))}
-                </div>
-              </MetricCard>
-            </div>
-          )}
-        </section>
-
-        <section className="rounded-[28px] border border-zinc-800 bg-zinc-900/70 p-6">
-          <SectionHeader description="用于判断当前 Bot 是否满足 FreqAI 的启用上下文。" title="运行上下文" />
-          <dl className="space-y-4 text-sm">
-            <MetaRow label="Bot" value={bot?.name ?? "-"} />
-            <MetaRow label="模式" value={bot?.mode ?? "-"} />
-            <MetaRow label="策略" value={stringValue(runtimeConfig?.strategy) ?? "-"} />
-            <MetaRow label="周期" value={stringValue(runtimeConfig?.timeframe) ?? "-"} />
-          </dl>
-        </section>
-      </div>
-
-      <section className="rounded-[28px] border border-zinc-800 bg-zinc-900/70 p-6">
-        <SectionHeader description="设计文档要求条件能力必须明确显示前置条件，不能只给一个空白页。" title="启用前提" />
-        <div className="grid gap-3 md:grid-cols-3">
-          <PrerequisiteCard
-            hint="Bot 配置需要显式打开 FreqAI 主开关。"
-            value="freqai.enabled=true"
+        </Card>
+      </Col>
+      <Col xs={24} md={8}>
+        <Card data-testid="freqai-identifier" size="small">
+          <Statistic
+            title="Identifier"
+            value={summary?.identifier ?? "-"}
           />
-          <PrerequisiteCard
-            hint="目标策略必须真正调用 FreqAI，而不只是保留配置。"
-            value="self.freqai.start(...)"
-          />
-          <PrerequisiteCard
-            hint="只有在策略显式使用特征绘图列时，才展示相关图形与特征视图。"
-            value="%%*"
-          />
-        </div>
-      </section>
-    </div>
+        </Card>
+      </Col>
+      <Col xs={24} md={8}>
+        <Card size="small" title="Target Columns">
+          <TagList columns={summary?.target_columns ?? []} testIdPrefix="freqai-target-column" />
+        </Card>
+      </Col>
+    </Row>
   );
 }
 
-function SectionHeader({ description, title }: { description: string; title: string }) {
+function FeaturesPanel({ columns }: { columns: string[] }) {
   return (
-    <div className="mb-4 space-y-1">
-      <h2 className="text-lg font-semibold text-zinc-100">{title}</h2>
-      <p className="text-sm text-zinc-400">{description}</p>
-    </div>
+    <Card size="small" title="Feature Columns">
+      <TagList columns={columns} emptyText="后端未返回特征列" testIdPrefix="freqai-feature-column" />
+    </Card>
   );
 }
 
-function MetricCard({
-  children,
-  label,
+function JsonPanel({ data, emptyText }: { data?: JsonRecord; emptyText: string }) {
+  if (!data || Object.keys(data).length === 0) {
+    return <Empty description={emptyText} />;
+  }
+
+  return (
+    <pre className="freqai-json-panel">
+      {JSON.stringify(data, null, 2)}
+    </pre>
+  );
+}
+
+function RuntimeContextCard({
+  botName,
+  mode,
+  runtimeConfig,
 }: {
-  children: React.ReactNode;
-  label: string;
+  botName: string;
+  mode: string;
+  runtimeConfig?: Record<string, unknown>;
 }) {
   return (
-    <article className="rounded-2xl border border-zinc-800 bg-zinc-950/60 p-4">
-      <div className="text-xs uppercase tracking-[0.24em] text-zinc-500">{label}</div>
-      <div className="mt-3 text-xl font-semibold text-zinc-100">{children}</div>
-    </article>
+    <Card className="freqai-side-card" title="运行上下文">
+      <Descriptions
+        column={1}
+        items={[
+          { key: "bot", label: "Bot", children: botName },
+          { key: "mode", label: "模式", children: mode },
+          { key: "strategy", label: "策略", children: stringValue(runtimeConfig?.strategy) ?? "-" },
+          { key: "timeframe", label: "周期", children: stringValue(runtimeConfig?.timeframe) ?? "-" },
+        ]}
+      />
+    </Card>
   );
 }
 
-function MetaRow({ label, value }: { label: string; value: string }) {
+function DisabledFreqAIState({
+  bot,
+  runtimeConfig,
+}: {
+  bot: string;
+  runtimeConfig?: Record<string, unknown>;
+}) {
   return (
-    <div className="flex items-center justify-between gap-4 border-b border-zinc-800/80 pb-3 last:border-b-0 last:pb-0">
-      <dt className="text-zinc-500">{label}</dt>
-      <dd className="text-right font-medium text-zinc-100">{value}</dd>
+    <div className="freqai-page">
+      <Row gutter={[16, 16]}>
+        <Col xs={24} xl={16}>
+          <Alert
+            data-testid="freqai-empty"
+            description="本 Bot 未启用 FreqAI"
+            showIcon
+            title="FreqAI 不可用"
+            type="warning"
+          />
+          <PrerequisitesCard />
+        </Col>
+        <Col xs={24} xl={8}>
+          <RuntimeContextCard botName={bot} mode="-" runtimeConfig={runtimeConfig} />
+        </Col>
+      </Row>
     </div>
   );
 }
 
-function PrerequisiteCard({ hint, value }: { hint: string; value: string }) {
+function PrerequisitesCard() {
   return (
-    <article className="rounded-2xl border border-zinc-800 bg-zinc-950/60 p-4">
-      <code className="font-mono text-sm text-zinc-100">{value}</code>
-      <p className="mt-3 text-sm text-zinc-400">{hint}</p>
-    </article>
+    <Card className="freqai-side-card" title="启用前提">
+      <Space wrap>
+        <Tag>freqai.enabled=true</Tag>
+        <Tag>self.freqai.start(...)</Tag>
+        <Tag>%%*</Tag>
+      </Space>
+    </Card>
+  );
+}
+
+function TagList({
+  columns,
+  emptyText = "暂无列",
+  testIdPrefix,
+}: {
+  columns: string[];
+  emptyText?: string;
+  testIdPrefix: string;
+}) {
+  if (columns.length === 0) {
+    return <Typography.Text type="secondary">{emptyText}</Typography.Text>;
+  }
+
+  return (
+    <Space wrap>
+      {columns.map((column, index) => (
+        <Tag data-testid={`${testIdPrefix}-${index}`} key={`${column}-${index}`}>
+          {column}
+        </Tag>
+      ))}
+    </Space>
   );
 }
 

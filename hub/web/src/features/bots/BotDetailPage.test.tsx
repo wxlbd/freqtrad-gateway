@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createQueryClient } from "../../app/query-client";
 import type { Envelope } from "../../lib/ws/client";
+import { stubBrowserLayout } from "../../test/matchMedia";
 import { BotChartsPage } from "./BotChartsPage";
 import { BotDetailPage } from "./BotDetailPage";
 import { BotOverviewPage } from "./BotOverviewPage";
@@ -17,6 +18,7 @@ describe("BotDetailPage", () => {
 
   beforeEach(() => {
     vi.restoreAllMocks();
+    stubBrowserLayout(vi);
   });
 
   afterEach(() => {

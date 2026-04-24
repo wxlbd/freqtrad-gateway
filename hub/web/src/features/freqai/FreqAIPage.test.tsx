@@ -6,6 +6,7 @@ import { MemoryRouter, Outlet, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createQueryClient } from "../../app/query-client";
+import { stubBrowserLayout } from "../../test/matchMedia";
 import type { BotWorkspaceContextValue } from "../bots/BotDetailPage";
 import { FreqAIPage } from "./FreqAIPage";
 
@@ -14,6 +15,7 @@ describe("FreqAIPage", () => {
 
   beforeEach(() => {
     vi.restoreAllMocks();
+    stubBrowserLayout(vi);
   });
 
   afterEach(() => {
@@ -21,7 +23,7 @@ describe("FreqAIPage", () => {
   });
 
   it("FreqAIPage_ShowsEmptyStateWhenDisabled", async () => {
-    globalThis.fetch = vi.fn().mockResolvedValue(
+    globalThis.fetch = vi.fn(async () =>
       new Response(
         JSON.stringify({
           error: { code: "FEATURE_NOT_ENABLED", message: "FreqAI is not enabled for this bot." },
@@ -39,14 +41,17 @@ describe("FreqAIPage", () => {
   });
 
   it("FreqAIPage_RendersCapabilityFields", async () => {
-    globalThis.fetch = vi.fn().mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          data: { enabled: true, live_retrain_hours: 24, identifier: "btc-1", target_columns: ["&s-up"] },
-        }),
-        { status: 200, headers: { "Content-Type": "application/json" } },
-      ),
-    ) as typeof fetch;
+    globalThis.fetch = vi.fn(async (input) => {
+      const url = String(input);
+      const data = url.endsWith("/summary")
+        ? { enabled: true, live_retrain_hours: 24, identifier: "btc-1", target_columns: ["&s-up"] }
+        : {};
+
+      return new Response(JSON.stringify({ data }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }) as typeof fetch;
 
     renderPage();
 
@@ -61,26 +66,74 @@ describe("FreqAIPage", () => {
   });
 
   it("FreqAIPage_DoesNotRenderPercentColumns", async () => {
-    globalThis.fetch = vi.fn().mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          data: {
-            enabled: true,
-            live_retrain_hours: 24,
-            identifier: "btc-1",
-            target_columns: ["&s-up"],
-            feature_columns: ["%-rsi"],
-          },
-        }),
-        { status: 200, headers: { "Content-Type": "application/json" } },
-      ),
-    ) as typeof fetch;
+    globalThis.fetch = vi.fn(async (input) => {
+      const url = String(input);
+
+      if (url.endsWith("/summary")) {
+        return new Response(
+          JSON.stringify({
+            data: {
+              enabled: true,
+              live_retrain_hours: 24,
+              identifier: "btc-1",
+              target_columns: ["&s-up"],
+              feature_columns: ["%-rsi"],
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+
+      if (url.endsWith("/features")) {
+        return new Response(JSON.stringify({ data: { feature_columns: [] } }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+
+      return new Response(JSON.stringify({ data: {} }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }) as typeof fetch;
 
     renderPage();
 
     await waitFor(() => {
       expect(document.body.textContent).not.toContain("%-rsi");
     });
+  });
+
+  it("FreqAIPage_FeaturesDoesNotRenderRawPercentColumns", async () => {
+    globalThis.fetch = vi.fn(async (input) => {
+      const url = String(input);
+
+      if (url.endsWith("/summary")) {
+        return new Response(
+          JSON.stringify({
+            data: { enabled: true, live_retrain_hours: 24, identifier: "btc-1", target_columns: ["&s-up"] },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+
+      if (url.endsWith("/features")) {
+        return new Response(JSON.stringify({ data: { feature_columns: ["%%-rsi"] } }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+
+      return new Response(JSON.stringify({ data: {} }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }) as typeof fetch;
+
+    renderPage();
+
+    expect(await screen.findByText("%%-rsi")).toBeInTheDocument();
+    expect(screen.queryByText("%-rsi")).toBeNull();
   });
 });
 

@@ -92,3 +92,50 @@ body {
 .settings-capability-card {
   margin-top: 16px;
 }
+
+.bot-workspace,
+.bot-overview-page,
+.runtime-config-page,
+.freqai-page {
+  max-width: 1320px;
+}
+
+.bot-auth-alert,
+.bot-workspace-header,
+.runtime-config-diff-card {
+  margin-bottom: 16px;
+}
+
+.bot-workspace-heading {
+  margin-bottom: 16px;
+}
+
+.bot-side-card,
+.runtime-config-side-card,
+.freqai-side-card {
+  margin-bottom: 16px;
+}
+
+.bot-candles-chart {
+  overflow-x: auto;
+}
+
+.bot-chart-empty {
+  min-height: 260px;
+  display: grid;
+  place-items: center;
+}
+
+.bot-event-header {
+  margin-bottom: 4px;
+}
+
+.freqai-json-panel {
+  max-height: 360px;
+  margin: 0;
+  padding: 16px;
+  overflow: auto;
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+  background: #f9fafb;
+}

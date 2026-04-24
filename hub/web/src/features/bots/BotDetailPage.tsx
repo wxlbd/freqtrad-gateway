@@ -1,21 +1,13 @@
-import { type ComponentProps, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { NavLink, Outlet, useOutletContext, useParams } from "react-router-dom";
+import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { Alert, Card, Descriptions, Space, Tabs, Tag, Typography } from "antd";
+import { Outlet, useLocation, useNavigate, useOutletContext, useParams } from "react-router-dom";
 
-import { ApiError, apiRequest } from "../../lib/api/client";
+import { ApiError } from "../../lib/api/client";
+import { hubApi } from "../../lib/api/resources";
+import type { Bot, Lock, ProfitSummary, TradeStatus } from "../../lib/api/types";
 import { sharedWSClient, type Envelope, type WSClient } from "../../lib/ws/client";
-
-type BotSummary = {
-  id: string;
-  name: string;
-  mode: string;
-  state: string;
-  version?: string;
-  api_version?: string;
-  force_entry_on?: boolean;
-  freqai_enabled?: boolean;
-};
 
 type RuntimeConfig = Record<string, unknown> & {
   state?: string;
@@ -27,36 +19,13 @@ type RuntimeConfig = Record<string, unknown> & {
   runmode?: string;
 };
 
-export type TradeStatus = {
-  trade_id: number;
-  pair: string;
-  amount?: number;
-  open_rate?: number;
-  profit_pct?: number;
-};
-
-export type Lock = {
-  id?: string;
-  pair: string;
-  reason: string;
-};
-
-type ProfitSummary = {
-  profit_all_percent?: number;
-  profit_all_coin?: number;
-  trade_count?: number;
-};
-
 export type WSClientLike = Pick<WSClient, "subscribe">;
 
-type BotNavigationItem = {
-  path: string;
-  label: string;
-};
+type WorkspaceQueries = ReturnType<typeof useWorkspaceQueries>;
 
 export type BotWorkspaceContextValue = {
   botId: string;
-  bot?: BotSummary;
+  bot?: Bot;
   runtimeConfig?: RuntimeConfig;
   trades: TradeStatus[];
   locks: Lock[];
@@ -65,12 +34,12 @@ export type BotWorkspaceContextValue = {
   authExpired: boolean;
 };
 
-const workspaceNav: BotNavigationItem[] = [
-  { path: "overview", label: "概览" },
-  { path: "trades", label: "交易" },
-  { path: "charts", label: "图表" },
-  { path: "config", label: "配置" },
-  { path: "freqai", label: "FreqAI" },
+const workspaceTabs = [
+  { key: "overview", label: "概览" },
+  { key: "trades", label: "交易" },
+  { key: "charts", label: "图表" },
+  { key: "config", label: "配置" },
+  { key: "freqai", label: "FreqAI" },
 ];
 
 const invalidatingEventTypes = new Set(["entry", "exit", "bot_state"]);
@@ -81,52 +50,69 @@ export function BotDetailPage({
   wsClient?: WSClientLike;
 }) {
   const { id = "" } = useParams();
+  const location = useLocation();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const [events, setEvents] = useState<Envelope[]>([]);
+  const queries = useWorkspaceQueries(id);
+  const events = useBotEvents(id, queryClient, wsClient);
+  const context = buildWorkspaceContext(id, queries, events);
 
+  return (
+    <section className="bot-workspace">
+      {context.authExpired ? <AuthExpiredAlert /> : null}
+      <WorkspaceHeader context={context} />
+      <Tabs
+        activeKey={activeTabKey(location.pathname)}
+        items={workspaceTabs}
+        onChange={(key) => navigate(`/bots/${id}/${key}`)}
+      />
+      <Outlet context={context} />
+    </section>
+  );
+}
+
+export function useBotWorkspace() {
+  return useOutletContext<BotWorkspaceContextValue>();
+}
+
+function useWorkspaceQueries(id: string) {
   const botsQuery = useQuery({
     queryKey: ["bots"],
-    queryFn: () => apiRequest<BotSummary[]>("/bots"),
+    queryFn: hubApi.listBots,
     enabled: Boolean(id),
     retry: false,
     refetchInterval: 30_000,
   });
-
   const runtimeConfigQuery = useQuery({
     queryKey: ["bot", id, "config"],
-    queryFn: () => apiRequest<RuntimeConfig>(`/bots/${id}/config`),
+    queryFn: () => hubApi.getRuntimeConfig(id),
     enabled: Boolean(id),
     retry: false,
   });
-
   const statusQuery = useQuery({
     queryKey: ["bot", id, "status"],
-    queryFn: () => apiRequest<TradeStatus[]>(`/bots/${id}/status`),
+    queryFn: () => hubApi.getBotStatus(id),
     enabled: Boolean(id),
     retry: false,
   });
-
   const profitQuery = useQuery({
     queryKey: ["bot", id, "profit"],
-    queryFn: () => apiRequest<ProfitSummary>(`/bots/${id}/profit`),
+    queryFn: () => hubApi.getBotProfit(id),
     enabled: Boolean(id),
     retry: false,
   });
-
   const locksQuery = useQuery({
     queryKey: ["bot", id, "locks"],
-    queryFn: () => apiRequest<{ locks: Lock[] }>(`/bots/${id}/locks`),
+    queryFn: () => hubApi.getBotLocks(id),
     enabled: Boolean(id),
     retry: false,
   });
 
-  const bot = botsQuery.data?.find((item) => item.id === id);
-  const authExpired =
-    bot?.state === "auth_expired" ||
-    isBotAuthExpired(runtimeConfigQuery.error) ||
-    isBotAuthExpired(statusQuery.error) ||
-    isBotAuthExpired(profitQuery.error) ||
-    isBotAuthExpired(locksQuery.error);
+  return { botsQuery, locksQuery, profitQuery, runtimeConfigQuery, statusQuery };
+}
+
+function useBotEvents(id: string, queryClient: QueryClient, wsClient: WSClientLike) {
+  const [events, setEvents] = useState<Envelope[]>([]);
 
   useEffect(() => {
     setEvents([]);
@@ -143,150 +129,122 @@ export function BotDetailPage({
       }
 
       setEvents((current) => [event, ...current].slice(0, 20));
-
-      if (!invalidatingEventTypes.has(event.type)) {
-        return;
-      }
-
-      void queryClient.invalidateQueries({ queryKey: ["bots"] });
-      void queryClient.invalidateQueries({ queryKey: ["bot", id, "config"] });
-      void queryClient.invalidateQueries({ queryKey: ["bot", id, "status"] });
-      void queryClient.invalidateQueries({ queryKey: ["bot", id, "profit"] });
-      void queryClient.invalidateQueries({ queryKey: ["bot", id, "locks"] });
+      invalidateRuntimeQueries(queryClient, id, event.type);
     });
   }, [id, queryClient, wsClient]);
 
-  const context: BotWorkspaceContextValue = {
+  return events;
+}
+
+function buildWorkspaceContext(
+  id: string,
+  queries: WorkspaceQueries,
+  events: Envelope[],
+): BotWorkspaceContextValue {
+  const bot = queries.botsQuery.data?.find((item) => item.id === id);
+  const authExpired =
+    bot?.state === "auth_expired" ||
+    isBotAuthExpired(queries.runtimeConfigQuery.error) ||
+    isBotAuthExpired(queries.statusQuery.error) ||
+    isBotAuthExpired(queries.profitQuery.error) ||
+    isBotAuthExpired(queries.locksQuery.error);
+
+  return {
     botId: id,
     bot,
-    runtimeConfig: runtimeConfigQuery.data,
-    trades: statusQuery.data ?? [],
-    locks: locksQuery.data?.locks ?? [],
-    profit: profitQuery.data,
+    runtimeConfig: queries.runtimeConfigQuery.data as RuntimeConfig | undefined,
+    trades: queries.statusQuery.data ?? [],
+    locks: queries.locksQuery.data?.locks ?? [],
+    profit: queries.profitQuery.data,
     events,
     authExpired,
   };
+}
+
+function WorkspaceHeader({ context }: { context: BotWorkspaceContextValue }) {
+  const { bot, botId, runtimeConfig } = context;
+  const state = bot?.state ?? "unknown";
 
   return (
-    <section className="space-y-6">
-      {authExpired ? (
-        <div
-          className="rounded-2xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200"
-          role="alert"
-        >
-          需要重新授权
-        </div>
-      ) : null}
-
-      <header className="rounded-[28px] border border-zinc-800 bg-zinc-900/70 p-6">
-        <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
-            <div className="space-y-3">
-            <div className="text-xs tracking-[0.28em] text-zinc-500">
-              机器人工作区
-            </div>
-            <div className="space-y-2">
-              <h1 className="text-3xl font-semibold tracking-tight text-zinc-50" data-testid="bot-workspace-title">
-                {bot?.name ?? id}
-              </h1>
-              <p className="text-sm text-zinc-400">{id}</p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3 text-sm text-zinc-200">
-            <StateChip
-              data-testid="bot-connectivity-state"
-              label={bot?.state ?? "unknown"}
-              tone={connectivityTone(bot?.state)}
-            />
-            <MetaChip label={`模式 ${bot?.mode ?? runtimeConfigQuery.data?.runmode ?? "-"}`} />
-            <MetaChip label={`策略 ${stringValue(runtimeConfigQuery.data?.strategy) ?? "-"}`} />
-            <MetaChip label={`周期 ${stringValue(runtimeConfigQuery.data?.timeframe) ?? "-"}`} />
-            <MetaChip label={`版本 ${bot?.version ?? stringValue(runtimeConfigQuery.data?.version) ?? "-"}`} />
-          </div>
-        </div>
-      </header>
-
-      <nav className="flex flex-wrap gap-3">
-        {workspaceNav.map((item) => (
-          <NavLink
-            className={({ isActive }) =>
-              [
-                "rounded-full border px-4 py-2 text-sm transition",
-                isActive
-                  ? "border-zinc-500 bg-zinc-100 text-zinc-950"
-                  : "border-zinc-800 bg-zinc-900/70 text-zinc-300 hover:border-zinc-600 hover:text-zinc-100",
-              ].join(" ")
-            }
-            key={item.path}
-            to={item.path}
-          >
-            {item.label}
-          </NavLink>
-        ))}
-      </nav>
-
-      <Outlet context={context} />
-    </section>
+    <Card className="bot-workspace-header">
+      <Space className="bot-workspace-heading" orientation="vertical" size={4}>
+        <Typography.Text type="secondary">机器人工作区</Typography.Text>
+        <Typography.Title data-testid="bot-workspace-title" level={2}>
+          {bot?.name ?? botId}
+        </Typography.Title>
+        <Typography.Text code>{botId}</Typography.Text>
+      </Space>
+      <Descriptions
+        column={{ xs: 1, sm: 2, xl: 4 }}
+        items={[
+          { key: "state", label: "连接", children: <StateTag state={state} /> },
+          { key: "mode", label: "模式", children: bot?.mode ?? runtimeConfig?.runmode ?? "-" },
+          { key: "strategy", label: "策略", children: stringValue(runtimeConfig?.strategy) ?? "-" },
+          { key: "timeframe", label: "周期", children: stringValue(runtimeConfig?.timeframe) ?? "-" },
+          { key: "version", label: "版本", children: bot?.version ?? stringValue(runtimeConfig?.version) ?? "-" },
+        ]}
+      />
+    </Card>
   );
 }
 
-export function useBotWorkspace() {
-  return useOutletContext<BotWorkspaceContextValue>();
+function AuthExpiredAlert() {
+  return (
+    <Alert
+      className="bot-auth-alert"
+      role="alert"
+      showIcon
+      title="需要重新授权"
+      type="warning"
+    />
+  );
+}
+
+function StateTag({ state }: { state: string }) {
+  return (
+    <Tag color={connectivityColor(state)} data-testid="bot-connectivity-state">
+      {state}
+    </Tag>
+  );
+}
+
+function activeTabKey(pathname: string) {
+  const key = pathname.split("/").filter(Boolean).at(-1);
+  return workspaceTabs.some((item) => item.key === key) ? key : "overview";
+}
+
+function invalidateRuntimeQueries(queryClient: QueryClient, id: string, eventType: string) {
+  if (!invalidatingEventTypes.has(eventType)) {
+    return;
+  }
+
+  void queryClient.invalidateQueries({ queryKey: ["bots"] });
+  void queryClient.invalidateQueries({ queryKey: ["bot", id, "config"] });
+  void queryClient.invalidateQueries({ queryKey: ["bot", id, "status"] });
+  void queryClient.invalidateQueries({ queryKey: ["bot", id, "profit"] });
+  void queryClient.invalidateQueries({ queryKey: ["bot", id, "locks"] });
 }
 
 function isBotAuthExpired(error: unknown) {
   return error instanceof ApiError && error.code === "BOT_AUTH_EXPIRED";
 }
 
-function connectivityTone(state?: string) {
-  switch (state) {
-    case "online":
-      return "success";
-    case "degraded":
-      return "warning";
-    case "offline":
-    case "auth_expired":
-      return "danger";
-    default:
-      return "neutral";
+function connectivityColor(state?: string) {
+  if (state === "online") {
+    return "green";
   }
+
+  if (state === "degraded") {
+    return "gold";
+  }
+
+  if (state === "offline" || state === "auth_expired") {
+    return "red";
+  }
+
+  return "default";
 }
 
 function stringValue(value: unknown) {
   return typeof value === "string" && value.trim() !== "" ? value : undefined;
-}
-
-function MetaChip({ label }: { label: string }) {
-  return (
-    <span className="rounded-full border border-zinc-800 bg-zinc-950/70 px-3 py-1.5 text-sm text-zinc-300">
-      {label}
-    </span>
-  );
-}
-
-function StateChip({
-  label,
-  tone,
-  ...props
-}: ComponentProps<"span"> & {
-  label: string;
-  tone: "success" | "warning" | "danger" | "neutral";
-}) {
-  const toneClass =
-    tone === "success"
-      ? "border-emerald-400/30 bg-emerald-500/10 text-emerald-200"
-      : tone === "warning"
-        ? "border-amber-400/30 bg-amber-500/10 text-amber-200"
-        : tone === "danger"
-          ? "border-rose-400/30 bg-rose-500/10 text-rose-200"
-          : "border-zinc-700 bg-zinc-950/70 text-zinc-300";
-
-  return (
-    <span
-      {...props}
-      className={`rounded-full border px-3 py-1.5 text-sm font-medium uppercase tracking-wide ${toneClass}`}
-    >
-      {label}
-    </span>
-  );
 }

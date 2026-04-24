@@ -6,6 +6,7 @@ import { MemoryRouter, Outlet, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createQueryClient } from "../../app/query-client";
+import { stubBrowserLayout } from "../../test/matchMedia";
 import type { BotWorkspaceContextValue } from "../bots/BotDetailPage";
 import { RuntimeConfigPage } from "./RuntimeConfigPage";
 
@@ -14,6 +15,7 @@ describe("RuntimeConfigPage", () => {
 
   beforeEach(() => {
     vi.restoreAllMocks();
+    stubBrowserLayout(vi);
   });
 
   afterEach(() => {
@@ -23,11 +25,13 @@ describe("RuntimeConfigPage", () => {
   it("RuntimeConfigPage_InformativePairsIsDisabled", async () => {
     renderPageWithFetch(mockSuccessFetch({ diff: [] }));
 
-    const select = screen.getByTestId("runtime-config-field-select");
-    expect(
-      (select.querySelector('option[value="informative_pairs"]') as HTMLOptionElement)
-        .disabled,
-    ).toBe(true);
+    openRuntimeFieldSelect();
+
+    await waitFor(() => {
+      const option = screen.getByTestId("blocked-option-informative_pairs").closest(".ant-select-item-option");
+      expect(option).toHaveClass("ant-select-item-option-disabled");
+      expect(screen.getByTestId("blocked-field-informative_pairs")).toBeInTheDocument();
+    });
   });
 
   it("RuntimeConfigPage_SubmitShowsDiff", async () => {
@@ -37,9 +41,6 @@ describe("RuntimeConfigPage", () => {
     });
     renderPageWithFetch(fetchMock);
 
-    fireEvent.change(screen.getByTestId("runtime-config-field-select"), {
-      target: { value: "timeframe" },
-    });
     fireEvent.change(screen.getByTestId("runtime-config-json-input"), {
       target: { value: '"15m"' },
     });
@@ -52,14 +53,13 @@ describe("RuntimeConfigPage", () => {
       "15m",
     );
     expect(String(fetchMock.mock.calls[0]?.[0])).toContain("/api/hub/v1/bots/bot-123/config/runtime");
+    expect(String(fetchMock.mock.calls[1]?.[0])).toContain("/api/hub/v1/bots/bot-123/config/reload");
   });
 
   it("RuntimeConfigPage_BackendValidationMapsToField", async () => {
     renderPageWithFetch(mockValidationFetch("minimal_roi"));
 
-    fireEvent.change(screen.getByTestId("runtime-config-field-select"), {
-      target: { value: "minimal_roi" },
-    });
+    selectRuntimeField("minimal_roi");
     fireEvent.change(screen.getByTestId("runtime-config-json-input"), {
       target: { value: '"abc"' },
     });
@@ -73,9 +73,6 @@ describe("RuntimeConfigPage", () => {
   it("RuntimeConfigPage_InvalidJSON_DisablesSubmit", async () => {
     renderPageWithFetch(mockSuccessFetch({ diff: [] }));
 
-    fireEvent.change(screen.getByTestId("runtime-config-field-select"), {
-      target: { value: "timeframe" },
-    });
     fireEvent.change(screen.getByTestId("runtime-config-json-input"), {
       target: { value: '{"broken"' },
     });
@@ -86,11 +83,9 @@ describe("RuntimeConfigPage", () => {
   it("RuntimeConfigPage_UsesWorkspaceSnapshotForEditorAndSummary", async () => {
     renderPageWithFetch(mockSuccessFetch({ diff: [] }));
 
-    fireEvent.change(screen.getByTestId("runtime-config-field-select"), {
-      target: { value: "max_open_trades" },
-    });
+    selectRuntimeField("max_open_trades");
 
-    expect(screen.getByTestId("runtime-config-json-input")).toHaveValue("1");
+    await waitFor(() => expect(screen.getByTestId("runtime-config-json-input")).toHaveValue("1"));
     expect(screen.getByText("ComposeSampleStrategy")).toBeInTheDocument();
     expect(screen.getByText("trade_dry")).toBeInTheDocument();
     expect(screen.getByText("5m")).toBeInTheDocument();
@@ -114,6 +109,16 @@ function renderPageWithFetch(
       </MemoryRouter>
     </QueryClientProvider>,
   );
+}
+
+function openRuntimeFieldSelect() {
+  const select = screen.getByTestId("runtime-config-field-select");
+  fireEvent.mouseDown(select.querySelector(".ant-select-selector") ?? select);
+}
+
+function selectRuntimeField(field: string) {
+  openRuntimeFieldSelect();
+  fireEvent.click(screen.getByTitle(field));
 }
 
 function buildWorkspaceContext(): BotWorkspaceContextValue {
@@ -141,7 +146,7 @@ function buildWorkspaceContext(): BotWorkspaceContextValue {
 }
 
 function mockSuccessFetch(payload: unknown) {
-  return vi.fn().mockResolvedValue(
+  return vi.fn(async (_input: RequestInfo | URL) =>
     new Response(JSON.stringify({ data: payload }), {
       status: 200,
       headers: { "Content-Type": "application/json" },

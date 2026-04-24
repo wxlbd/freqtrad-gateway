@@ -1,5 +1,8 @@
-import type { ReactNode } from "react";
+import { Card, Col, Descriptions, Empty, Row, Statistic, Table, Typography } from "antd";
+import type { ColumnsType } from "antd/es/table";
+import type { HTMLAttributes } from "react";
 
+import type { Lock, TradeStatus } from "../../lib/api/types";
 import type { WSClientLike } from "./BotDetailPage";
 import { useBotWorkspace } from "./BotDetailPage";
 
@@ -8,149 +11,155 @@ export function BotOverviewPage({ wsClient: _wsClient }: { wsClient?: WSClientLi
   const runtimeState = authExpired ? "expired" : stringValue(runtimeConfig?.state ?? runtimeConfig?.runmode) ?? "unknown";
   const strategy = stringValue(runtimeConfig?.strategy) ?? "-";
   const timeframe = stringValue(runtimeConfig?.timeframe) ?? "-";
-  const maxOpenTrades =
-    typeof runtimeConfig?.max_open_trades === "number" ? String(runtimeConfig.max_open_trades) : "-";
+  const maxOpenTrades = numberValue(runtimeConfig?.max_open_trades);
 
   return (
-    <div className="space-y-6">
-      <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-4">
-        <MetricCard label="运行态">
-          <span data-testid="bot-runtime-state">{runtimeState}</span>
-        </MetricCard>
-        <MetricCard label="开放交易" subtext={`上限 ${maxOpenTrades}`}>
-          <span data-testid="bot-open-trades">{trades.length}</span>
-        </MetricCard>
-        <MetricCard label="收益">
-          <span data-testid="bot-profit-pct">{formatPercent(profit?.profit_all_percent)}</span>
-        </MetricCard>
-        <MetricCard label="策略基线" subtext={`模式 ${bot?.mode ?? "-"}`}>
-          <div className="space-y-1 text-base font-medium text-zinc-100">
-            <div>{strategy}</div>
-            <div className="text-sm font-normal text-zinc-400">{timeframe}</div>
-          </div>
-        </MetricCard>
-      </div>
+    <div className="bot-overview-page">
+      <Row gutter={[16, 16]}>
+        <Col xs={24} md={12} xl={6}>
+          <KpiCard testId="bot-runtime-state" title="运行态" value={runtimeState} />
+        </Col>
+        <Col xs={24} md={12} xl={6}>
+          <KpiCard suffix={` / ${maxOpenTrades}`} testId="bot-open-trades" title="开放交易" value={trades.length} />
+        </Col>
+        <Col xs={24} md={12} xl={6}>
+          <KpiCard suffix="%" testId="bot-profit-pct" title="收益" value={profit?.profit_all_percent ?? "-"} />
+        </Col>
+        <Col xs={24} md={12} xl={6}>
+          <StrategyCard mode={bot?.mode ?? "-"} strategy={strategy} timeframe={timeframe} />
+        </Col>
+      </Row>
 
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,2fr),minmax(320px,1fr)]">
-        <section className="rounded-[28px] border border-zinc-800 bg-zinc-900/70 p-6">
-          <SectionHeader
-            description="当前打开仓位与基础盈亏"
-            title="开放交易"
+      <Row gutter={[16, 16]}>
+        <Col xs={24} xl={16}>
+          <OpenTradesTable trades={trades} />
+        </Col>
+        <Col xs={24} xl={8}>
+          <RuntimeSnapshot
+            maxOpenTrades={maxOpenTrades}
+            mode={bot?.mode ?? "-"}
+            strategy={strategy}
+            timeframe={timeframe}
           />
-
-          {trades.length === 0 ? (
-            <EmptyState message="当前没有开放交易。" />
-          ) : (
-            <div className="overflow-hidden rounded-2xl border border-zinc-800">
-              <table className="min-w-full border-collapse text-sm" data-testid="bot-open-trades-table">
-                <thead className="bg-zinc-950/80 text-zinc-400">
-                  <tr>
-                    <th className="px-4 py-3 text-left font-medium">交易 ID</th>
-                    <th className="px-4 py-3 text-left font-medium">交易对</th>
-                    <th className="px-4 py-3 text-left font-medium">仓位</th>
-                    <th className="px-4 py-3 text-left font-medium">开仓价</th>
-                    <th className="px-4 py-3 text-left font-medium">浮盈%</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {trades.map((trade) => (
-                    <tr
-                      className="border-t border-zinc-800 text-zinc-200"
-                      data-testid={`bot-trade-row-${trade.trade_id}`}
-                      key={trade.trade_id}
-                    >
-                      <td className="px-4 py-3">{trade.trade_id}</td>
-                      <td className="px-4 py-3">{trade.pair}</td>
-                      <td className="px-4 py-3">{formatDecimal(trade.amount)}</td>
-                      <td className="px-4 py-3">{formatDecimal(trade.open_rate)}</td>
-                      <td className="px-4 py-3">{formatPercent(trade.profit_pct)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
-
-        <div className="space-y-6">
-          <section className="rounded-[28px] border border-zinc-800 bg-zinc-900/70 p-6">
-            <SectionHeader description="频率、模式与运行配置快照" title="运行概览" />
-            <dl className="space-y-4 text-sm">
-              <MetaRow label="模式" value={bot?.mode ?? "-"} />
-              <MetaRow label="策略" value={strategy} />
-              <MetaRow label="周期" value={timeframe} />
-              <MetaRow label="最大开仓" value={maxOpenTrades} />
-            </dl>
-          </section>
-
-          <section className="rounded-[28px] border border-zinc-800 bg-zinc-900/70 p-6">
-            <SectionHeader description="当前锁仓与冷却限制" title="锁状态" />
-            <div className="space-y-3">
-              {locks.length === 0 ? (
-                <EmptyState message="当前没有锁记录。" />
-              ) : (
-                locks.map((lock, index) => (
-                  <div
-                    className="rounded-2xl border border-zinc-800 bg-zinc-950/60 px-4 py-3 text-sm text-zinc-200"
-                    data-testid={`bot-lock-row-${lock.id ?? index}`}
-                    key={lock.id ?? `${lock.pair}-${lock.reason}-${index}`}
-                  >
-                    <div className="font-medium text-zinc-100">{lock.pair}</div>
-                    <div className="mt-1 text-zinc-400">{lock.reason}</div>
-                  </div>
-                ))
-              )}
-            </div>
-          </section>
-        </div>
-      </div>
+          <LocksTable locks={locks} />
+        </Col>
+      </Row>
     </div>
   );
 }
 
-function MetricCard({
-  children,
-  label,
-  subtext,
+function KpiCard({
+  suffix,
+  testId,
+  title,
+  value,
 }: {
-  children: ReactNode;
-  label: string;
-  subtext?: string;
+  suffix?: string;
+  testId: string;
+  title: string;
+  value: number | string;
 }) {
   return (
-    <article className="rounded-[28px] border border-zinc-800 bg-zinc-900/70 p-6">
-      <p className="text-xs uppercase tracking-[0.24em] text-zinc-500">{label}</p>
-      <div className="mt-4 text-3xl font-semibold text-zinc-100">{children}</div>
-      {subtext ? <p className="mt-3 text-sm text-zinc-400">{subtext}</p> : null}
-    </article>
+    <Card data-testid={testId}>
+      <Statistic suffix={suffix} title={title} value={value} />
+    </Card>
   );
 }
 
-function SectionHeader({ description, title }: { description: string; title: string }) {
+function StrategyCard({
+  mode,
+  strategy,
+  timeframe,
+}: {
+  mode: string;
+  strategy: string;
+  timeframe: string;
+}) {
   return (
-    <div className="mb-4 space-y-1">
-      <h2 className="text-lg font-semibold text-zinc-100">{title}</h2>
-      <p className="text-sm text-zinc-400">{description}</p>
-    </div>
+    <Card>
+      <Statistic styles={{ content: { fontSize: 16 } }} title="策略基线" value={strategy} />
+      <Typography.Text type="secondary">{`${timeframe} / ${mode}`}</Typography.Text>
+    </Card>
   );
 }
 
-function MetaRow({ label, value }: { label: string; value: string }) {
+function OpenTradesTable({ trades }: { trades: TradeStatus[] }) {
   return (
-    <div className="flex items-center justify-between gap-4 border-b border-zinc-800/80 pb-3 last:border-b-0 last:pb-0">
-      <dt className="text-zinc-500">{label}</dt>
-      <dd className="text-right font-medium text-zinc-100">{value}</dd>
-    </div>
+    <Card title="开放交易">
+      <Table<TradeStatus>
+        columns={tradeColumns}
+        dataSource={trades}
+        locale={{ emptyText: <Empty description="当前没有开放交易" /> }}
+        pagination={false}
+        rowKey="trade_id"
+        onRow={(trade) =>
+          ({
+            "data-testid": `bot-trade-row-${trade.trade_id}`,
+          }) as HTMLAttributes<HTMLElement>
+        }
+      />
+    </Card>
   );
 }
 
-function EmptyState({ message }: { message: string }) {
+function RuntimeSnapshot({
+  maxOpenTrades,
+  mode,
+  strategy,
+  timeframe,
+}: {
+  maxOpenTrades: string;
+  mode: string;
+  strategy: string;
+  timeframe: string;
+}) {
   return (
-    <div className="rounded-2xl border border-dashed border-zinc-800 bg-zinc-950/50 px-4 py-5 text-sm text-zinc-400">
-      {message}
-    </div>
+    <Card className="bot-side-card" title="运行概览">
+      <Descriptions
+        column={1}
+        items={[
+          { key: "mode", label: "模式", children: mode },
+          { key: "strategy", label: "策略", children: strategy },
+          { key: "timeframe", label: "周期", children: timeframe },
+          { key: "max", label: "最大开仓", children: maxOpenTrades },
+        ]}
+      />
+    </Card>
   );
 }
+
+function LocksTable({ locks }: { locks: Lock[] }) {
+  return (
+    <Card className="bot-side-card" title="锁状态">
+      <Table<Lock>
+        columns={lockColumns}
+        dataSource={locks}
+        locale={{ emptyText: <Empty description="当前没有锁记录" /> }}
+        pagination={false}
+        rowKey={(lock) => lock.id ?? `${lock.pair}-${lock.reason}`}
+        size="small"
+        onRow={(lock, index) =>
+          ({
+            "data-testid": `bot-lock-row-${lock.id ?? index}`,
+          }) as HTMLAttributes<HTMLElement>
+        }
+      />
+    </Card>
+  );
+}
+
+const tradeColumns: ColumnsType<TradeStatus> = [
+  { title: "交易 ID", dataIndex: "trade_id" },
+  { title: "交易对", dataIndex: "pair" },
+  { title: "仓位", dataIndex: "amount", render: formatDecimal },
+  { title: "开仓价", dataIndex: "open_rate", render: formatDecimal },
+  { title: "浮盈%", dataIndex: "profit_pct", render: formatPercent },
+];
+
+const lockColumns: ColumnsType<Lock> = [
+  { title: "交易对", dataIndex: "pair" },
+  { title: "原因", dataIndex: "reason" },
+];
 
 function formatDecimal(value?: number) {
   return typeof value === "number" ? value.toFixed(4) : "-";
@@ -158,6 +167,10 @@ function formatDecimal(value?: number) {
 
 function formatPercent(value?: number) {
   return typeof value === "number" ? `${value}%` : "-";
+}
+
+function numberValue(value: unknown) {
+  return typeof value === "number" ? String(value) : "-";
 }
 
 function stringValue(value: unknown) {
