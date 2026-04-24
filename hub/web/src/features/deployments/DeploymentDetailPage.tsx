@@ -1,52 +1,70 @@
 import { useQuery } from "@tanstack/react-query";
+import { Alert, Card, Descriptions, Space, Tag, Typography } from "antd";
 import { useParams } from "react-router-dom";
 
-import { apiRequest } from "../../lib/api/client";
-
-type DeploymentDetail = {
-  config_ref: string;
-  data_snapshot_id: string;
-  pairlist_snapshot_id: string;
-  image_digest: string;
-  target_freqtrade_version: string;
-  drift_status: string;
-};
+import { hubApi } from "../../lib/api/resources";
+import type { DeploymentDetail } from "../../lib/api/types";
+import { ErrorState } from "../../shared/errors/ErrorState";
 
 export function DeploymentDetailPage() {
   const { id = "" } = useParams();
   const query = useQuery({
     queryKey: ["deployment", id],
-    queryFn: () => apiRequest<DeploymentDetail>(`/deployments/${id}`),
+    queryFn: () => hubApi.getDeployment(id),
+    enabled: Boolean(id),
   });
 
-  const detail = query.data;
+  if (query.error) {
+    return <ErrorState error={query.error} onRetry={() => void query.refetch()} />;
+  }
 
   return (
-    <section className="space-y-6">
-      {detail?.drift_status === "drift" ? (
-        <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200" role="alert">
-          检测到配置漂移
-        </div>
+    <section className="deployment-detail-page">
+      <Space className="page-heading" orientation="vertical" size={4}>
+        <Typography.Title level={2}>部署详情</Typography.Title>
+        <Typography.Text type="secondary">核对发布目标、启动清单与运行漂移状态</Typography.Text>
+      </Space>
+      {query.data?.drift_status === "drift" ? (
+        <Alert showIcon role="alert" type="warning" title="检测到配置漂移" />
       ) : null}
-
-      <div className="grid gap-4 md:grid-cols-2">
-        <Field label="Config Ref" testId="deployment-config-ref" value={detail?.config_ref} />
-        <Field label="Data Snapshot" testId="deployment-data-snapshot-id" value={detail?.data_snapshot_id} />
-        <Field label="Pairlist Snapshot" testId="deployment-pairlist-snapshot-id" value={detail?.pairlist_snapshot_id} />
-        <Field label="Image Digest" testId="deployment-image-digest" value={detail?.image_digest} />
-        <Field label="Target Version" testId="deployment-target-version" value={detail?.target_freqtrade_version} />
-      </div>
+      <Card loading={query.isLoading} title="发布追溯">
+        <DeploymentDescriptions deployment={query.data} />
+      </Card>
     </section>
   );
 }
 
-function Field({ label, testId, value }: { label: string; testId: string; value?: string }) {
+function DeploymentDescriptions({ deployment }: { deployment?: DeploymentDetail }) {
   return (
-    <div className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-5">
-      <div className="text-xs uppercase tracking-[0.24em] text-zinc-500">{label}</div>
-      <div className="mt-3 text-sm text-zinc-100" data-testid={testId}>
-        {value ?? "-"}
-      </div>
-    </div>
+    <Descriptions
+      column={1}
+      items={[
+        { key: "deployment", label: "Deployment", children: deployment?.deployment_id ?? "-" },
+        { key: "manifest", label: "Launch Manifest", children: deployment?.launch_manifest_id ?? "-" },
+        { key: "target", label: "Target Bot", children: deployment?.target_bot ?? deployment?.target_bot_id ?? "-" },
+        {
+          key: "drift",
+          label: "Drift",
+          children: <Tag color={deployment?.drift_status === "drift" ? "red" : "green"}>{deployment?.drift_status ?? "-"}</Tag>,
+        },
+        { key: "config", label: "Config Ref", children: <CodeValue testId="deployment-config-ref" value={deployment?.config_ref} /> },
+        { key: "data", label: "Data Snapshot", children: <Value testId="deployment-data-snapshot-id" value={deployment?.data_snapshot_id} /> },
+        { key: "pairlist", label: "Pairlist Snapshot", children: <Value testId="deployment-pairlist-snapshot-id" value={deployment?.pairlist_snapshot_id} /> },
+        { key: "image", label: "Image Digest", children: <CodeValue testId="deployment-image-digest" value={deployment?.image_digest} /> },
+        { key: "version", label: "Target Version", children: <Value testId="deployment-target-version" value={deployment?.target_freqtrade_version} /> },
+      ]}
+    />
   );
+}
+
+function CodeValue({ testId, value }: { testId: string; value?: string }) {
+  return (
+    <Typography.Text code data-testid={testId}>
+      {value ?? "-"}
+    </Typography.Text>
+  );
+}
+
+function Value({ testId, value }: { testId: string; value?: string }) {
+  return <span data-testid={testId}>{value ?? "-"}</span>;
 }

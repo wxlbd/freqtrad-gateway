@@ -6,6 +6,7 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createQueryClient } from "../../app/query-client";
+import { stubBrowserLayout } from "../../test/matchMedia";
 import { DeploymentsPage } from "./DeploymentsPage";
 
 describe("DeploymentsPage", () => {
@@ -13,6 +14,7 @@ describe("DeploymentsPage", () => {
 
   beforeEach(() => {
     vi.restoreAllMocks();
+    stubBrowserLayout(vi);
   });
 
   afterEach(() => {
@@ -20,16 +22,12 @@ describe("DeploymentsPage", () => {
   });
 
   it("DeploymentsPage_TabFilter", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(
-      new Response(JSON.stringify({ data: [] }), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      }),
-    );
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => jsonResponse([]));
     globalThis.fetch = fetchMock as typeof fetch;
 
     renderPage();
 
+    expect(screen.getByRole("radiogroup", { name: "部署模式" })).toBeInTheDocument();
     fireEvent.click(screen.getByTestId("deployments-tab-live"));
 
     await waitFor(() => {
@@ -40,22 +38,17 @@ describe("DeploymentsPage", () => {
   });
 
   it("DeploymentsPage_RendersRows", async () => {
-    globalThis.fetch = vi.fn().mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          data: [
-            {
-              deployment_id: "dep-1",
-              target_bot: "bot-a",
-              launch_manifest_id: "lm-1",
-              drift_status: "no_drift",
-              created_at: "2026-04-22T00:00:00Z",
-              created_by: "alice",
-            },
-          ],
-        }),
-        { status: 200, headers: { "Content-Type": "application/json" } },
-      ),
+    globalThis.fetch = vi.fn(async () =>
+      jsonResponse([
+        {
+          deployment_id: "dep-1",
+          target_bot: "bot-a",
+          launch_manifest_id: "lm-1",
+          drift_status: "no_drift",
+          created_at: "2026-04-22T00:00:00Z",
+          created_by: "alice",
+        },
+      ]),
     ) as typeof fetch;
 
     renderPage();
@@ -64,12 +57,7 @@ describe("DeploymentsPage", () => {
   });
 
   it("DeploymentsPage_EmptyStateVisibleWhenNoRows", async () => {
-    globalThis.fetch = vi.fn().mockResolvedValue(
-      new Response(JSON.stringify({ data: [] }), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      }),
-    ) as typeof fetch;
+    globalThis.fetch = vi.fn(async () => jsonResponse([])) as typeof fetch;
 
     renderPage();
 
@@ -96,6 +84,13 @@ function renderPage() {
       </MemoryRouter>
     </QueryClientProvider>,
   );
+}
+
+function jsonResponse(data: unknown) {
+  return new Response(JSON.stringify({ data }), {
+    status: 200,
+    headers: { "Content-Type": "application/json" },
+  });
 }
 
 function SearchProbe() {

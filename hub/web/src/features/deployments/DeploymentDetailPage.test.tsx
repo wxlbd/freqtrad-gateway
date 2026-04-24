@@ -6,6 +6,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createQueryClient } from "../../app/query-client";
+import { stubBrowserLayout } from "../../test/matchMedia";
 import { DeploymentDetailPage } from "./DeploymentDetailPage";
 
 describe("DeploymentDetailPage", () => {
@@ -13,6 +14,7 @@ describe("DeploymentDetailPage", () => {
 
   beforeEach(() => {
     vi.restoreAllMocks();
+    stubBrowserLayout(vi);
   });
 
   afterEach(() => {
@@ -20,20 +22,15 @@ describe("DeploymentDetailPage", () => {
   });
 
   it("DeploymentDetailPage_RendersManifestFields", async () => {
-    globalThis.fetch = vi.fn().mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          data: {
-            config_ref: "cfg-1",
-            data_snapshot_id: "ds-1",
-            pairlist_snapshot_id: "ps-1",
-            image_digest: "sha256:abc",
-            target_freqtrade_version: "2026.3",
-            drift_status: "no_drift",
-          },
-        }),
-        { status: 200, headers: { "Content-Type": "application/json" } },
-      ),
+    globalThis.fetch = vi.fn(async () =>
+      jsonResponse({
+        config_ref: "cfg-1",
+        data_snapshot_id: "ds-1",
+        pairlist_snapshot_id: "ps-1",
+        image_digest: "sha256:abc",
+        target_freqtrade_version: "2026.3",
+        drift_status: "no_drift",
+      }),
     ) as typeof fetch;
 
     renderPage();
@@ -45,21 +42,38 @@ describe("DeploymentDetailPage", () => {
     });
   });
 
+  it("DeploymentDetailPage_RendersTraceableManifestFields", async () => {
+    globalThis.fetch = vi.fn(async () =>
+      jsonResponse({
+        deployment_id: "dep-1",
+        launch_manifest_id: "manifest-1",
+        config_ref: "configs/abc.json",
+        data_snapshot_id: "data-1",
+        pairlist_snapshot_id: "pair-1",
+        image_digest: "sha256:abc",
+        target_freqtrade_version: "2026.3",
+        drift_status: "no_drift",
+      }),
+    ) as typeof fetch;
+
+    renderPage();
+
+    await waitFor(() => {
+      expect(screen.getByTestId("deployment-config-ref")).toHaveTextContent("configs/abc.json");
+      expect(screen.getByTestId("deployment-target-version")).toHaveTextContent("2026.3");
+    });
+  });
+
   it("DeploymentDetailPage_DriftBannerVisibleWhenDrift", async () => {
-    globalThis.fetch = vi.fn().mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          data: {
-            config_ref: "cfg-1",
-            data_snapshot_id: "ds-1",
-            pairlist_snapshot_id: "ps-1",
-            image_digest: "sha256:abc",
-            target_freqtrade_version: "2026.3",
-            drift_status: "drift",
-          },
-        }),
-        { status: 200, headers: { "Content-Type": "application/json" } },
-      ),
+    globalThis.fetch = vi.fn(async () =>
+      jsonResponse({
+        config_ref: "cfg-1",
+        data_snapshot_id: "ds-1",
+        pairlist_snapshot_id: "ps-1",
+        image_digest: "sha256:abc",
+        target_freqtrade_version: "2026.3",
+        drift_status: "drift",
+      }),
     ) as typeof fetch;
 
     renderPage();
@@ -68,20 +82,15 @@ describe("DeploymentDetailPage", () => {
   });
 
   it("DeploymentDetailPage_NoBannerWhenNoDrift", async () => {
-    globalThis.fetch = vi.fn().mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          data: {
-            config_ref: "cfg-1",
-            data_snapshot_id: "ds-1",
-            pairlist_snapshot_id: "ps-1",
-            image_digest: "sha256:abc",
-            target_freqtrade_version: "2026.3",
-            drift_status: "no_drift",
-          },
-        }),
-        { status: 200, headers: { "Content-Type": "application/json" } },
-      ),
+    globalThis.fetch = vi.fn(async () =>
+      jsonResponse({
+        config_ref: "cfg-1",
+        data_snapshot_id: "ds-1",
+        pairlist_snapshot_id: "ps-1",
+        image_digest: "sha256:abc",
+        target_freqtrade_version: "2026.3",
+        drift_status: "no_drift",
+      }),
     ) as typeof fetch;
 
     renderPage();
@@ -102,4 +111,11 @@ function renderPage() {
       </MemoryRouter>
     </QueryClientProvider>,
   );
+}
+
+function jsonResponse(data: unknown) {
+  return new Response(JSON.stringify({ data }), {
+    status: 200,
+    headers: { "Content-Type": "application/json" },
+  });
 }
