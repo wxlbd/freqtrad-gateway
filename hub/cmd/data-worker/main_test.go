@@ -130,10 +130,10 @@ func seedInFlightDataSyncTask(t *testing.T, db *gorm.DB) uuid.UUID {
 	if err := db.Exec(`INSERT INTO pairlist_snapshots (id, source_type, sha256, pairlist_ref, pair_count) VALUES (?, 'static', ?, 'pairlists/demo.json', 1)`, pairlistID, []byte("abc")).Error; err != nil {
 		t.Fatalf("insert pairlist error = %v", err)
 	}
-	if err := db.Exec(`INSERT INTO data_snapshots (id, exchange, trading_mode, candle_types, timeframes, pairlist_snapshot_id, timerange, datadir_ref, startup_buffer_candles, status) VALUES (?, 'binance', 'spot', '["spot"]', '["5m"]', ?, '20240101-20240401', ?, 240, 'pending')`, snapshotID, pairlistID, t.TempDir()).Error; err != nil {
+	if err := db.Exec(`INSERT INTO data_snapshots (id, exchange, trading_mode, candle_types, timeframes, pairlist_snapshot_id, timerange, datadir_ref, startup_buffer_candles, status) VALUES (?, 'binance', 'spot', '["spot"]', '["5m"]', ?, '20240101-20240401', 'binance/spot', 240, 'pending')`, snapshotID, pairlistID).Error; err != nil {
 		t.Fatalf("insert data snapshot error = %v", err)
 	}
-	payload := fmt.Sprintf(`{"data_snapshot_id":"%s","exchange":"binance","trading_mode":"spot","timeframes":["5m"],"pairs":["BTC/USDT"],"timerange":"20240101-20240401","data_dir":"%s"}`, snapshotID, t.TempDir())
+	payload := fmt.Sprintf(`{"data_snapshot_id":"%s","exchange":"binance","trading_mode":"spot","timeframes":["5m"],"pairs":["BTC/USDT"],"timerange":"20240101-20240401","data_dir":"binance/spot"}`, snapshotID)
 	if err := db.Exec(`INSERT INTO worker_tasks (id, task_type, payload, status) VALUES (?, 'data_sync', ?::jsonb, 'queued')`, taskID, payload).Error; err != nil {
 		t.Fatalf("insert worker task error = %v", err)
 	}
@@ -143,17 +143,21 @@ func seedInFlightDataSyncTask(t *testing.T, db *gorm.DB) uuid.UUID {
 func waitForTaskClaimed(t *testing.T, db *gorm.DB, taskID uuid.UUID) {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
+	var lastStatus string
+	var lastLeaseID *uuid.UUID
 	for time.Now().Before(deadline) {
 		var status string
 		var leaseID *uuid.UUID
 		if err := db.Raw(`SELECT status, lease_id FROM worker_tasks WHERE id = ?`, taskID).Row().Scan(&status, &leaseID); err == nil {
+			lastStatus = status
+			lastLeaseID = leaseID
 			if leaseID != nil && (status == "claimed" || status == "preparing") {
 				return
 			}
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	t.Fatal("task was not claimed in time")
+	t.Fatalf("task was not claimed in time: status=%q leaseID=%v", lastStatus, lastLeaseID)
 }
 
 func createFakeFreqtrade(t *testing.T) string {
