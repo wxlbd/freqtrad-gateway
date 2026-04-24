@@ -61,6 +61,50 @@ func TestBots_ListBots_Returns200WithFields(t *testing.T) {
 	}
 }
 
+func TestBots_ListBots_UsesUpstreamVersionAsRuntimeState(t *testing.T) {
+	t.Parallel()
+
+	botID := uuid.Must(uuid.NewRandom())
+	router := NewRouter(testJWTSecret, &fakeBotService{
+		listBots: []*bots.Bot{{
+			ID:         botID,
+			Name:       "compose-bot",
+			Mode:       "trade_dry",
+			State:      "offline",
+			Version:    "",
+			APIVersion: "",
+		}},
+	}, func(*bots.Bot) BotMonitorClient {
+		return &fakeMonitorClient{
+			version: bots.VersionResp{
+				Version:    "2026.3",
+				APIVersion: "2.47",
+			},
+		}
+	})
+
+	recorder := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api/hub/v1/bots", nil)
+	req.Header.Set("Authorization", "Bearer "+makeViewerJWT(t))
+	router.ServeHTTP(recorder, req)
+
+	if got := recorder.Code; got != http.StatusOK {
+		t.Fatalf("status = %d, want %d", got, http.StatusOK)
+	}
+	body := parseMap(t, recorder.Body.Bytes())
+	items := body["data"].([]any)
+	first := items[0].(map[string]any)
+	if got := first["state"]; got != "online" {
+		t.Fatalf("state = %v, want online", got)
+	}
+	if got := first["version"]; got != "2026.3" {
+		t.Fatalf("version = %v, want 2026.3", got)
+	}
+	if got := first["api_version"]; got != "2.47" {
+		t.Fatalf("api_version = %v, want 2.47", got)
+	}
+}
+
 func TestBots_GetBotStatus_Unauthenticated_Returns401(t *testing.T) {
 	t.Parallel()
 
@@ -127,6 +171,8 @@ func (f *fakeBotService) Get(_ context.Context, _ uuid.UUID) (*bots.Bot, error) 
 type fakeMonitorClient struct {
 	status    []bots.TradeStatus
 	statusErr error
+	version   bots.VersionResp
+	versionErr error
 	count     bots.CountResp
 	countErr  error
 	profit    bots.ProfitResp
@@ -137,6 +183,9 @@ type fakeMonitorClient struct {
 
 func (f *fakeMonitorClient) Status(_ context.Context, _ uuid.UUID) ([]bots.TradeStatus, error) {
 	return f.status, f.statusErr
+}
+func (f *fakeMonitorClient) Version(_ context.Context, _ uuid.UUID) (bots.VersionResp, error) {
+	return f.version, f.versionErr
 }
 func (f *fakeMonitorClient) Count(_ context.Context, _ uuid.UUID) (bots.CountResp, error) {
 	return f.count, f.countErr

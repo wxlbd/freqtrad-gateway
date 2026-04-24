@@ -18,6 +18,7 @@ type BotService interface {
 }
 
 type BotMonitorClient interface {
+	Version(ctx context.Context, botID uuid.UUID) (bots.VersionResp, error)
 	Status(ctx context.Context, botID uuid.UUID) ([]bots.TradeStatus, error)
 	Count(ctx context.Context, botID uuid.UUID) (bots.CountResp, error)
 	Profit(ctx context.Context, botID uuid.UUID) (bots.ProfitResp, error)

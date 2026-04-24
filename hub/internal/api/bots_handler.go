@@ -1,10 +1,13 @@
 package api
 
 import (
+	"context"
+	"errors"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"golang.org/x/sync/errgroup"
 
 	"github.com/freqtrade/hub/internal/bots"
 	"github.com/freqtrade/hub/internal/platform/httpx"
@@ -34,18 +37,18 @@ func (h *BotsHandler) ListBots(c *gin.Context) {
 		return
 	}
 
-	response := make([]gin.H, 0, len(items))
-	for _, item := range items {
-		response = append(response, gin.H{
-			"id":             item.ID,
-			"name":           item.Name,
-			"mode":           item.Mode,
-			"state":          item.State,
-			"version":        item.Version,
-			"api_version":    item.APIVersion,
-			"force_entry_on": item.ForceEntryOn,
-			"freqai_enabled": item.FreqAIEnabled,
+	response := make([]gin.H, len(items))
+	group, ctx := errgroup.WithContext(c.Request.Context())
+	for i, item := range items {
+		i, item := i, item
+		group.Go(func() error {
+			response[i] = h.buildBotSummary(ctx, item)
+			return nil
 		})
+	}
+	if err := group.Wait(); err != nil {
+		httpx.WriteError(c, err)
+		return
 	}
 	httpx.WriteJSON(c, http.StatusOK, gin.H{"data": response})
 }
@@ -119,4 +122,41 @@ func (h *BotsHandler) resolveClient(c *gin.Context) (*bots.Bot, BotMonitorClient
 		return nil, nil, false
 	}
 	return bot, client, true
+}
+
+func (h *BotsHandler) buildBotSummary(ctx context.Context, bot *bots.Bot) gin.H {
+	state := bot.State
+	version := bot.Version
+	apiVersion := bot.APIVersion
+
+	client := h.clientFactory(bot)
+	if client != nil {
+		liveVersion, err := client.Version(ctx, bot.ID)
+		switch {
+		case err == nil:
+			state = "online"
+			version = liveVersion.Version
+			apiVersion = liveVersion.APIVersion
+		case isBotAuthExpired(err):
+			state = "auth_expired"
+		default:
+			state = "offline"
+		}
+	}
+
+	return gin.H{
+		"id":             bot.ID,
+		"name":           bot.Name,
+		"mode":           bot.Mode,
+		"state":          state,
+		"version":        version,
+		"api_version":    apiVersion,
+		"force_entry_on": bot.ForceEntryOn,
+		"freqai_enabled": bot.FreqAIEnabled,
+	}
+}
+
+func isBotAuthExpired(err error) bool {
+	var apiErr *httpx.APIError
+	return errors.As(err, &apiErr) && apiErr.Code == "BOT_AUTH_EXPIRED"
 }
