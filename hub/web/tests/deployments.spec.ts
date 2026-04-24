@@ -9,4 +9,7 @@ test("PW_Deployments_TabFilterWorks", async ({ page }) => {
   await page.getByTestId("deployments-tab-live").click();
 
   await expect(page).toHaveURL(/\/deployments\?mode=live$/);
+  await page.getByTestId("deployment-row-dep-live-1").click();
+  await expect(page.getByTestId("deployment-config-ref")).toHaveText("configs/live.json", { timeout: 5_000 });
+  await expect(page.getByTestId("deployment-target-version")).toHaveText("2026.3");
 });

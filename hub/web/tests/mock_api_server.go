@@ -37,6 +37,10 @@ func main() {
 	mux.HandleFunc("/api/hub/v1/aggregate/profit", writeData(map[string]any{"profit_pct": 8.5}))
 	mux.HandleFunc("/api/hub/v1/bots", botsHandler)
 	mux.HandleFunc("/api/hub/v1/bots/", botDetailHandler)
+	mux.HandleFunc("/api/hub/v1/data-snapshots", dataSnapshotsHandler)
+	mux.HandleFunc("/api/hub/v1/data-snapshots/", dataSnapshotDetailHandler)
+	mux.HandleFunc("/api/hub/v1/pairlists/", pairlistDetailHandler)
+	mux.HandleFunc("/api/hub/v1/launch-manifests/", launchManifestDetailHandler)
 	mux.HandleFunc("/api/hub/v1/backtests", backtestsListHandler)
 	mux.HandleFunc("/api/hub/v1/backtests/", backtestsDetailHandler)
 	mux.HandleFunc("/api/hub/v1/deployments", deploymentsListHandler)
@@ -101,6 +105,8 @@ func botDetailHandler(w http.ResponseWriter, r *http.Request) {
 				{"id": "lock-1", "pair": "BTC/USDT", "reason": "cooldown"},
 			},
 		})(w, r)
+	case strings.HasSuffix(path, "/config"):
+		writeData(runtimeConfig())(w, r)
 	case strings.HasSuffix(path, "/freqai/summary"):
 		writeData(map[string]any{
 			"enabled":            true,
@@ -108,8 +114,102 @@ func botDetailHandler(w http.ResponseWriter, r *http.Request) {
 			"identifier":         "freqai-bot-1",
 			"target_columns":     []string{"&s-up"},
 		})(w, r)
+	case strings.HasSuffix(path, "/freqai/predictions"):
+		writeData(map[string]any{"latest": map[string]any{"pair": "BTC/USDT", "value": 0.42}})(w, r)
+	case strings.HasSuffix(path, "/freqai/training"):
+		writeData(map[string]any{"status": "trained", "finished_at": "2026-04-23T11:00:00Z"})(w, r)
+	case strings.HasSuffix(path, "/freqai/features"):
+		writeData(map[string]any{"feature_columns": []string{"%-rsi", "%-ema"}})(w, r)
 	default:
 		writeNotFound(w)
+	}
+}
+
+func runtimeConfig() map[string]any {
+	return map[string]any{
+		"state":           "running",
+		"strategy":        "MomentumStrategy",
+		"timeframe":       "5m",
+		"version":         "2026.3",
+		"api_version":     "2.0",
+		"max_open_trades": 5,
+		"runmode":         "trade_dry",
+	}
+}
+
+func dataSnapshotsHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeMethodNotAllowed(w)
+		return
+	}
+
+	writeData([]map[string]any{dataSnapshot()})(w, r)
+}
+
+func dataSnapshotDetailHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeMethodNotAllowed(w)
+		return
+	}
+
+	writeData(dataSnapshot())(w, r)
+}
+
+func pairlistDetailHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeMethodNotAllowed(w)
+		return
+	}
+
+	writeData(pairlistSnapshot())(w, r)
+}
+
+func launchManifestDetailHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeMethodNotAllowed(w)
+		return
+	}
+
+	writeData(launchManifest())(w, r)
+}
+
+func dataSnapshot() map[string]any {
+	return map[string]any{
+		"id":                     "ds-1",
+		"exchange":               "binance",
+		"trading_mode":           "spot",
+		"candle_types":           []string{"spot"},
+		"timeframes":             []string{"5m"},
+		"timerange":              "20260101-20260401",
+		"pairlist_snapshot_id":   "ps-1",
+		"startup_buffer_candles": 30,
+		"status":                 "ready",
+		"datadir_ref":            "binance/spot",
+		"created_at":             "2026-04-23T10:00:00Z",
+	}
+}
+
+func pairlistSnapshot() map[string]any {
+	return map[string]any{
+		"id":           "ps-1",
+		"source_type":  "static",
+		"pair_count":   2,
+		"pairlist_ref": "pairlists/ps-1.json",
+		"pairs":        []string{"BTC/USDT", "ETH/USDT"},
+		"created_at":   "2026-04-23T10:01:00Z",
+	}
+}
+
+func launchManifest() map[string]any {
+	return map[string]any{
+		"id":                       "manifest-1",
+		"strategy_revision_id":     "strategy-rev-1",
+		"config_ref":               "configs/dry-run.json",
+		"data_snapshot_id":         "ds-1",
+		"pairlist_snapshot_id":     "ps-1",
+		"image_digest":             "sha256:abc",
+		"target_freqtrade_version": "2026.3",
+		"created_at":               "2026-04-23T10:02:00Z",
 	}
 }
 
@@ -122,10 +222,10 @@ func backtestsListHandler(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"data": []map[string]any{
 			{
-				"task_id":      "task-1",
-				"strategy":     "sample_strategy.py",
-				"status":       "completed",
-				"publishable":  true,
+				"task_id":     "task-1",
+				"strategy":    "sample_strategy.py",
+				"status":      "completed",
+				"publishable": true,
 			},
 		},
 	})
@@ -134,6 +234,8 @@ func backtestsListHandler(w http.ResponseWriter, r *http.Request) {
 func backtestsDetailHandler(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimPrefix(r.URL.Path, "/api/hub/v1/backtests/")
 	switch {
+	case r.Method == http.MethodGet && !strings.Contains(path, "/"):
+		writeData(backtestDetail(path))(w, r)
 	case r.Method == http.MethodGet && strings.HasSuffix(path, "/validations"):
 		writeJSON(w, http.StatusOK, map[string]any{
 			"data": map[string]any{
@@ -144,15 +246,49 @@ func backtestsDetailHandler(w http.ResponseWriter, r *http.Request) {
 				"gates": []map[string]any{
 					{
 						"gate_type": "lookahead",
+						"id":        "lookahead",
+						"status":    "passed",
+					},
+					{
+						"gate_type": "recursive-analysis",
+						"id":        "recursive-analysis",
 						"status":    "passed",
 					},
 				},
 			},
 		})
+	case r.Method == http.MethodPost && strings.HasSuffix(path, "/validations/lookahead/override"):
+		writeData(map[string]any{"status": "overridden"})(w, r)
+	case r.Method == http.MethodPost && strings.HasSuffix(path, "/validations/recursive-analysis/override"):
+		writeData(map[string]any{"status": "overridden"})(w, r)
 	case r.Method == http.MethodPost && strings.HasSuffix(path, "/publish/dry-run"):
 		writeData(map[string]any{"deployment_id": "dep-dry-1"})(w, r)
+	case r.Method == http.MethodPost && strings.HasSuffix(path, "/publish/live"):
+		writeData(map[string]any{"deployment_id": "dep-live-1"})(w, r)
 	default:
 		writeNotFound(w)
+	}
+}
+
+func backtestDetail(taskID string) map[string]any {
+	return map[string]any{
+		"task_id":            taskID,
+		"task_type":          "backtest",
+		"status":             "completed",
+		"launch_manifest_id": "manifest-1",
+		"data_snapshot_id":   "ds-1",
+		"strategy_ref":       "sample_strategy.py",
+		"events": []map[string]any{
+			{"event_seq": 1, "phase": "queued", "progress_pct": 10, "message": "queued"},
+			{"event_seq": 2, "phase": "completed", "progress_pct": 100, "message": "done"},
+		},
+		"result": map[string]any{
+			"metrics": map[string]any{
+				"profit_total_pct": 12.3,
+				"max_drawdown":     3.4,
+			},
+			"artifact_prefix": "artifacts/task-1",
+		},
 	}
 }
 
@@ -168,13 +304,13 @@ func deploymentsListHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	row := map[string]any{
-		"deployment_id":     "dep-dry-1",
-		"target_bot":        "Momentum Dry",
-		"target_bot_id":     "bot-1",
+		"deployment_id":      "dep-dry-1",
+		"target_bot":         "Momentum Dry",
+		"target_bot_id":      "bot-1",
 		"launch_manifest_id": "manifest-1",
-		"drift_status":      "no_drift",
-		"created_at":        "2026-04-23T12:00:00Z",
-		"created_by":        "alice",
+		"drift_status":       "no_drift",
+		"created_at":         "2026-04-23T12:00:00Z",
+		"created_by":         "alice",
 	}
 	if mode == "live" {
 		row["deployment_id"] = "dep-live-1"
@@ -191,14 +327,36 @@ func deploymentDetailHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeData(map[string]any{
-		"config_ref":               "cfg-1",
+	deploymentID := strings.TrimPrefix(r.URL.Path, "/api/hub/v1/deployments/")
+	writeData(deploymentDetail(deploymentID))(w, r)
+}
+
+func deploymentDetail(deploymentID string) map[string]any {
+	detail := map[string]any{
+		"deployment_id":            "dep-dry-1",
+		"mode":                     "dry_run",
+		"target_bot":               "Momentum Dry",
+		"target_bot_id":            "bot-1",
+		"launch_manifest_id":       "manifest-1",
+		"config_ref":               "configs/dry-run.json",
 		"data_snapshot_id":         "ds-1",
 		"pairlist_snapshot_id":     "ps-1",
 		"image_digest":             "sha256:abc",
 		"target_freqtrade_version": "2026.3",
 		"drift_status":             "no_drift",
-	})(w, r)
+		"created_at":               "2026-04-23T12:00:00Z",
+		"created_by":               "alice",
+	}
+
+	if deploymentID == "dep-live-1" {
+		detail["deployment_id"] = "dep-live-1"
+		detail["mode"] = "live"
+		detail["target_bot"] = "Momentum Live"
+		detail["target_bot_id"] = "bot-live-1"
+		detail["config_ref"] = "configs/live.json"
+	}
+
+	return detail
 }
 
 func wsHandler(w http.ResponseWriter, r *http.Request) {
