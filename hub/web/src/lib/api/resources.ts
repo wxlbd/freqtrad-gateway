@@ -36,7 +36,7 @@ export const hubApi = {
   deleteBot: (botId: string) =>
     apiWrite<void>(`/bots/${botId}`, { method: "DELETE" }),
   botAction: (botId: string, action: string, payload?: JsonRecord) =>
-    apiWrite<JsonRecord>(
+    apiWrite<void>(
       `/bots/${botId}/actions/${action}`,
       jsonInit("POST", payload),
     ),
@@ -54,7 +54,7 @@ export const hubApi = {
       jsonInit("PUT", payload),
     ),
   reloadRuntimeConfig: (botId: string) =>
-    apiWrite<JsonRecord>(`/bots/${botId}/config/reload`, jsonInit("POST")),
+    apiWrite<void>(`/bots/${botId}/config/reload`, jsonInit("POST")),
 
   listDataSnapshots: () => apiRequest<DataSnapshot[]>("/data-snapshots"),
   getDataSnapshot: (snapshotId: string) =>
@@ -82,24 +82,24 @@ export const hubApi = {
       `/backtests/${taskId}/validations`,
     ),
   enqueueValidation: (taskId: string, gateType: string, payload?: JsonRecord) =>
-    apiWrite<JsonRecord>(
+    apiWrite<{ task_id: string; gate_id: string; status: string }>(
       `/backtests/${taskId}/validations/${gateType}`,
       jsonInit("POST", payload),
     ),
-  overrideGate: (taskId: string, gateType: string, payload: JsonRecord) =>
-    apiWrite<JsonRecord>(
-      `/backtests/${taskId}/validations/${gateType}/override`,
-      jsonInit("POST", payload),
+  overrideGate: (taskId: string, gateId: string, reason: string) =>
+    apiWrite<{ status: string }>(
+      `/backtests/${taskId}/validations/${gateId}/override`,
+      jsonInit("POST", { reason }),
     ),
-  publishDryRun: (taskId: string, payload: JsonRecord) =>
-    apiWrite<DeploymentRow>(
+  publishDryRun: (taskId: string, targetBotId: string) =>
+    apiWrite<{ deployment_id: string }>(
       `/backtests/${taskId}/publish/dry-run`,
-      jsonInit("POST", payload),
+      jsonInit("POST", { target_bot_id: targetBotId }),
     ),
-  publishLive: (taskId: string, payload: JsonRecord) =>
-    apiWrite<DeploymentRow>(
+  publishLive: (taskId: string, targetBotId: string, confirmPhrase: string) =>
+    apiWrite<{ deployment_id: string }>(
       `/backtests/${taskId}/publish/live`,
-      jsonInit("POST", payload),
+      jsonInit("POST", { target_bot_id: targetBotId, confirm_phrase: confirmPhrase }),
     ),
 
   listDeployments: (mode: DeploymentMode) =>
@@ -114,5 +114,5 @@ export const hubApi = {
   getFreqAITraining: (botId: string) =>
     apiRequest<JsonRecord>(`/bots/${botId}/freqai/training`),
   getFreqAIFeatures: (botId: string) =>
-    apiRequest<JsonRecord>(`/bots/${botId}/freqai/features`),
+    apiRequest<{ feature_columns: string[] }>(`/bots/${botId}/freqai/features`),
 };
